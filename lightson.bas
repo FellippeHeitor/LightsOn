@@ -51,6 +51,7 @@ DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this fr
 DIM SHARED RightClicked AS _BYTE
 REDIM SHARED UndoI(1 TO 256) AS INTEGER, UndoJ(1 TO 256) AS INTEGER 'pressed cells, most recent last
 DIM SHARED UndoCount AS INTEGER
+DIM SHARED HintUsed AS _BYTE 'a hint this attempt forfeits the bonus
 DIM SHARED CursorI AS INTEGER, CursorJ AS INTEGER, KeyboardActive AS _BYTE 'keyboard cursor cell
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
@@ -110,6 +111,8 @@ DO
             CASE 19712: MoveCursor 1, 0 'right
             CASE 90, 122 'Z
                 UndoPress
+            CASE 72, 104 'H
+                ShowHint
             CASE 32, 13 'Space / Enter
                 IF KeyboardActive THEN PressBulb CursorI, CursorJ ELSE MoveCursor 0, 0
         END SELECT
@@ -504,12 +507,14 @@ SUB ResetLevel
         FOR j = 1 TO maxGridH
             lights(i, j).IsOn = initialState(i, j)
             IF lights(i, j).IsOn THEN lights(i, j).lastSwitch = TIMER ELSE lights(i, j).lastSwitch = -1000 'no fade-out
+            lights(i, j).lastHint = -1000
         NEXT
     NEXT
 
     start! = TIMER
     moves = 0
     UndoCount = 0
+    HintUsed = false
 END SUB
 
 SUB RecordLevelScore
@@ -561,7 +566,7 @@ SUB EndScreen
             CenteredShadowText _HEIGHT / 2 - 80 - FontHeight, "Level" + STR$(Level) + " - All Lights On!"
             CenteredShadowText _HEIGHT / 2 + FontHeight * 2.5, "Moves used:" + STR$(moves)
             RecordLevelScore
-            CenteredShadowText _HEIGHT / 2 + FontHeight * 3.5, "Score:" + STR$(LevelScore) + "  (best:" + STR$(BestLevelScore(Level)) + ")   Total:" + STR$(TotalScore)
+            CenteredShadowText _HEIGHT / 2 + FontHeight * 3.5, "Score:" + STR$(LevelScore) + " (best" + STR$(BestLevelScore(Level)) + ") Total:" + STR$(TotalScore) 'fits the 300px overlay up to 5-digit totals
         END IF
 
         _DEST 0
@@ -619,12 +624,14 @@ SUB EndScreen
                 IF EndAnimationStep > 60 THEN
                     IF FinalBonus = false THEN
                         FinalBonus = true
-                        IF moves <= MinMoves THEN
+                        IF moves <= MinMoves AND HintUsed = false THEN
                             LevelScore = LevelScore + 50
                             p5play Bonus
                         END IF
-                    ELSE
-                        IF moves <= MinMoves THEN
+                    ELSEIF moves <= MinMoves THEN
+                        IF HintUsed THEN
+                            CenteredShadowText _HEIGHT / 2 + FontHeight * 9.5, "Perfect, but a hint was used: no bonus."
+                        ELSE
                             CenteredShadowText _HEIGHT / 2 + FontHeight * 9.5, "Strategy master! +50 bonus points!"
                         END IF
                     END IF
@@ -724,6 +731,11 @@ SUB UpdateArena
                     LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 255, 255, 100), BF
                 END IF
             END IF
+            since = SecondsSince(lights(i, j).lastHint)
+            IF since < 2.5 THEN 'hint pulse
+                LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 210, 0, 90 + 70 * SIN(since * 8)), BF
+                LINE (lights(i, j).x + 1, lights(i, j).y + 1)-STEP(lights(i, j).w - 2, lights(i, j).h - 2), _RGB32(255, 210, 0), B
+            END IF
             LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), , B
         NEXT
     NEXT
@@ -804,6 +816,7 @@ SUB PressBulb (i AS INTEGER, j AS INTEGER)
     p5play Switch
     moves = moves + 1
     SetState lights(i, j)
+    lights(i, j).lastHint = -1000 'stop pulsing once the hinted bulb is pressed
 
     UndoCount = UndoCount + 1
     IF UndoCount > UBOUND(UndoI) THEN
@@ -812,6 +825,32 @@ SUB PressBulb (i AS INTEGER, j AS INTEGER)
     END IF
     UndoI(UndoCount) = i
     UndoJ(UndoCount) = j
+END SUB
+
+SUB ShowHint
+    'Pulse one bulb from an optimal solution of the current board
+    DIM i AS INTEGER, j AS INTEGER, count AS INTEGER, pick AS INTEGER
+
+    IF SolveBoard <= 0 THEN EXIT SUB
+    FOR i = 1 TO maxGridW
+        FOR j = 1 TO maxGridH
+            IF solution(i, j) THEN count = count + 1
+        NEXT
+    NEXT
+
+    pick = _CEIL(RND * count)
+    FOR i = 1 TO maxGridW
+        FOR j = 1 TO maxGridH
+            IF solution(i, j) THEN
+                pick = pick - 1
+                IF pick = 0 THEN
+                    lights(i, j).lastHint = TIMER
+                    HintUsed = true
+                    EXIT SUB
+                END IF
+            END IF
+        NEXT
+    NEXT
 END SUB
 
 SUB UndoPress
