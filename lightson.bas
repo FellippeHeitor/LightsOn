@@ -51,6 +51,7 @@ DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this fr
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
 CONST LevelCount = 15
+CONST PauseResume = 0, PauseRestart = 1, PauseQuit = 2
 DIM SHARED LevelGridW(1 TO LevelCount) AS INTEGER, LevelGridH(1 TO LevelCount) AS INTEGER
 
 'from p5js.bas - sound system
@@ -90,7 +91,15 @@ DO
 
         k = ReadKey
 
-        IF k = 27 THEN SYSTEM
+        SELECT CASE k
+            CASE 27 'ESC
+                SELECT CASE PauseMenu
+                    CASE PauseRestart: ResetLevel
+                    CASE PauseQuit: SYSTEM
+                END SELECT
+            CASE 82, 114 'R
+                ResetLevel
+        END SELECT
 
         _LIMIT 30
     LOOP UNTIL Victory
@@ -199,6 +208,41 @@ SUB Intro
     END IF
 END SUB
 
+FUNCTION PauseMenu%
+    'Darken the current frame and offer Resume / Restart / Quit.
+    'ESC resumes, R restarts, Q quits. Time spent paused isn't counted.
+    DIM snapshot AS LONG, pausedAt AS SINGLE, k AS LONG, b AS INTEGER, choice AS INTEGER
+
+    snapshot = _COPYIMAGE(0)
+    pausedAt = TIMER
+    choice = -1
+    DO
+        PollMouse
+        k = ReadKey
+
+        _PUTIMAGE (0, 0), snapshot
+        LINE (0, 0)-(_WIDTH - 1, _HEIGHT - 1), _RGBA32(0, 0, 0, 170), BF
+        CenteredShadowText Button(6).y - FontHeight * 3, "Paused"
+        FOR b = 6 TO 8
+            DrawButton b, 170
+            IF MouseClicked AND Hovering(Button(b)) THEN choice = b - 6
+        NEXT
+
+        SELECT CASE k
+            CASE 27: choice = PauseResume
+            CASE 82, 114: choice = PauseRestart
+            CASE 81, 113: choice = PauseQuit
+        END SELECT
+
+        _DISPLAY
+        _LIMIT 30
+    LOOP UNTIL choice >= 0
+
+    _FREEIMAGE snapshot
+    start! = start! + SecondsSince(pausedAt)
+    PauseMenu% = choice
+END FUNCTION
+
 FUNCTION ClickPause%%
     'Wait for a click, Enter or ESC. Returns true if ESC was pressed.
     DIM k AS LONG
@@ -303,7 +347,7 @@ SUB GameSetup
     END IF
 
     'Set buttons:
-    REDIM Button(1 TO 5) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
+    REDIM Button(1 TO 8) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
     DIM b AS INTEGER
     b = b + 1: Caption(b) = "Try again"
@@ -342,6 +386,21 @@ SUB GameSetup
     Button(b).w = _PRINTWIDTH(Caption(b)) + 40
     Button(b).x = _WIDTH / 2 + 10
     Button(b).h = 40
+
+    'Pause menu (buttons 6 to 8), stacked in the middle of the screen
+    DIM p AS INTEGER
+    FOR p = 0 TO 2
+        b = b + 1
+        SELECT CASE p
+            CASE 0: Caption(b) = "Resume"
+            CASE 1: Caption(b) = "Restart"
+            CASE 2: Caption(b) = "Quit"
+        END SELECT
+        Button(b).w = 160
+        Button(b).h = 40
+        Button(b).x = _WIDTH / 2 - Button(b).w / 2
+        Button(b).y = _HEIGHT / 2 - 60 + p * 55
+    NEXT
 END SUB
 
 FUNCTION PickBulbSize% (cellSize AS INTEGER)
@@ -570,7 +629,12 @@ SUB EndScreen
         k = ReadKey
 
         IF k = 13 AND EndAnimationStep > 60 THEN EXIT DO
-        IF k = 27 THEN SYSTEM
+        IF k = 27 THEN
+            SELECT CASE PauseMenu
+                CASE PauseRestart: TryAgain = true: EXIT DO
+                CASE PauseQuit: SYSTEM
+            END SELECT
+        END IF
 
         IF MouseClicked AND EndAnimationStep > 60 THEN
             IF Hovering(Button(1)) THEN
