@@ -952,9 +952,11 @@ END SUB
 SUB PollMouse
     'Read the mouse once per frame. MouseClicked is true only on the frame the button is released.
     STATIC wasDown AS _BYTE, wasRightDown AS _BYTE
+    STATIC rawX AS DOUBLE, rawY AS DOUBLE 'unrounded: _MOUSEX/_MOUSEY can be fractional on scaled/Retina windows
     WHILE _MOUSEINPUT: WEND
-    IF _MOUSEX <> MouseX OR _MOUSEY <> MouseY THEN KeyboardActive = false 'mouse moved: hide keyboard cursor
-    MouseX = _MOUSEX: MouseY = _MOUSEY
+    IF _MOUSEX <> rawX OR _MOUSEY <> rawY THEN KeyboardActive = false 'mouse moved: hide keyboard cursor
+    rawX = _MOUSEX: rawY = _MOUSEY
+    MouseX = rawX: MouseY = rawY
     MouseDown = _MOUSEBUTTON(1)
     MouseClicked = wasDown AND NOT MouseDown
     wasDown = MouseDown
