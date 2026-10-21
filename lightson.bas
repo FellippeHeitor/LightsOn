@@ -386,23 +386,35 @@ SUB GenerateLevel
             lights(i, j).h = cellH - 1
             lights(i, j).i = i
             lights(i, j).j = j
-            lights(i, j).IsOn = false
         NEXT
     NEXT
 
-    FOR n = 1 TO maxGridW / 3
-        i = _CEIL(RND * maxGridW)
-        j = _CEIL(RND * maxGridH)
-        SetState lights(i, j)
-    NEXT
+    'Scramble with random presses from all-off, so the board is always solvable.
+    'Re-roll boards that are too easy for their size (e.g. already all on).
+    DIM attempt AS INTEGER, minimumTarget AS INTEGER
+    minimumTarget = _MAX(1, (maxGridW * maxGridH) \ 6)
+    DO
+        FOR i = 1 TO maxGridW
+            FOR j = 1 TO maxGridH
+                lights(i, j).IsOn = false
+            NEXT
+        NEXT
+
+        FOR n = 1 TO _MAX(1, (maxGridW * maxGridH) \ 2)
+            i = _CEIL(RND * maxGridW)
+            j = _CEIL(RND * maxGridH)
+            SetState lights(i, j)
+        NEXT
+
+        MinMoves = SolveBoard
+        attempt = attempt + 1
+    LOOP UNTIL MinMoves >= minimumTarget OR (attempt >= 50 AND MinMoves > 0)
 
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
             initialState(i, j) = lights(i, j).IsOn
         NEXT
     NEXT
-
-    MinMoves = SolveBoard
 
     ResetLevel
 END SUB
