@@ -38,7 +38,9 @@ DIM SHARED start!, moves AS INTEGER, m$
 DIM SHARED i AS INTEGER, j AS INTEGER, Level AS INTEGER
 DIM SHARED k AS LONG, Alpha AS INTEGER
 DIM SHARED maxW AS INTEGER, maxH AS INTEGER
-DIM SHARED MinMoves AS INTEGER, Score AS _UNSIGNED LONG
+DIM SHARED MinMoves AS INTEGER, LevelScore AS LONG
+REDIM SHARED BestLevelScore(1 TO 1) AS LONG 'total score = sum of the best score per level
+DIM SHARED initialState(1 TO 20, 1 TO 20) AS _BYTE 'starting board, restored on restart
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
 DIM SHARED lightID AS INTEGER
 DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
@@ -56,7 +58,12 @@ GameSetup
 Intro
 
 DO
-    SetLevel
+    IF TryAgain THEN
+        ResetLevel
+    ELSE
+        Level = Level + 1
+        GenerateLevel
+    END IF
     DO
         PollMouse
         UpdateScore
@@ -320,9 +327,9 @@ FUNCTION isLoaded%% (imgHandle&)
     isLoaded%% = imgHandle& < -1
 END FUNCTION
 
-SUB SetLevel
-    IF NOT TryAgain THEN Level = Level + 1
-
+SUB GenerateLevel
+    'Pick the grid for the current level, scramble it and save the starting state
+    DIM i AS INTEGER, j AS INTEGER
     DIM LevelSettings AS INTEGER
     IF Level <= 15 THEN LevelSettings = Level ELSE LevelSettings = _CEIL(RND * 13) + 2
 
@@ -401,9 +408,41 @@ SUB SetLevel
         SetState lights(i, j)
     NEXT
 
+    FOR i = 1 TO maxGridW
+        FOR j = 1 TO maxGridH
+            initialState(i, j) = lights(i, j).IsOn
+        NEXT
+    NEXT
+
+    ResetLevel
+END SUB
+
+SUB ResetLevel
+    'Restore the level's starting board
+    DIM i AS INTEGER, j AS INTEGER
+    FOR i = 1 TO maxGridW
+        FOR j = 1 TO maxGridH
+            lights(i, j).IsOn = initialState(i, j)
+            lights(i, j).lastSwitch = TIMER
+        NEXT
+    NEXT
+
     start! = TIMER
     moves = 0
 END SUB
+
+SUB RecordLevelScore
+    IF Level > UBOUND(BestLevelScore) THEN REDIM _PRESERVE BestLevelScore(1 TO Level) AS LONG
+    IF LevelScore > BestLevelScore(Level) THEN BestLevelScore(Level) = LevelScore
+END SUB
+
+FUNCTION TotalScore&
+    DIM i AS INTEGER, total AS LONG
+    FOR i = 1 TO UBOUND(BestLevelScore)
+        total = total + BestLevelScore(i)
+    NEXT
+    TotalScore& = total
+END FUNCTION
 
 SUB EndScreen
     UpdateArena
@@ -425,6 +464,7 @@ SUB EndScreen
 
     Alpha = 0
     TryAgain = false
+    LevelScore = 0
     EndAnimationStep = 1
     SkipEndAnimation = false
 
@@ -454,7 +494,8 @@ SUB EndScreen
             COLOR _RGB32(255, 255, 255), 0
             _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 + FontHeight * 2.5), m$
 
-            m$ = "Score:" + STR$(Score)
+            RecordLevelScore
+            m$ = "Score:" + STR$(LevelScore) + "  (best:" + STR$(BestLevelScore(Level)) + ")   Total:" + STR$(TotalScore)
             COLOR _RGB32(0, 0, 0), 0
             _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 + FontHeight * 3.5 + 1), m$
             COLOR _RGB32(255, 255, 255), 0
@@ -512,10 +553,10 @@ SUB EndScreen
                 IF EndAnimationStep >= 3 THEN
                     IF moves <= MinMoves * 3 THEN
                         IF Snd1 = false THEN p5play Ding: Snd1 = true
-                        IF EndAnimationStep = 4 THEN FinalLamp1! = TIMER: Score = Score + 20
+                        IF EndAnimationStep = 4 THEN FinalLamp1! = TIMER: LevelScore = LevelScore + 20
 
                         IF EndAnimationStep <= 20 THEN
-                            Score = Score + 10
+                            LevelScore = LevelScore + 10
                             IF NOT SkipEndAnimation THEN p5play Switch
                         END IF
 
@@ -532,10 +573,10 @@ SUB EndScreen
                 IF EndAnimationStep > 20 THEN
                     IF moves <= MinMoves * 2 THEN
                         IF Snd2 = false THEN p5play Ding: Snd2 = true
-                        IF EndAnimationStep = 21 THEN FinalLamp2! = TIMER: Score = Score + 20
+                        IF EndAnimationStep = 21 THEN FinalLamp2! = TIMER: LevelScore = LevelScore + 20
 
                         IF EndAnimationStep <= 40 THEN
-                            Score = Score + 10
+                            LevelScore = LevelScore + 10
                             IF NOT SkipEndAnimation THEN p5play Switch
                         END IF
 
@@ -552,10 +593,10 @@ SUB EndScreen
                 IF EndAnimationStep > 40 THEN
                     IF moves <= MinMoves THEN
                         IF Snd3 = false THEN p5play Ding: Snd3 = true
-                        IF EndAnimationStep = 41 THEN FinalLamp3! = TIMER: Score = Score + 20
+                        IF EndAnimationStep = 41 THEN FinalLamp3! = TIMER: LevelScore = LevelScore + 20
 
                         IF EndAnimationStep <= 60 THEN
-                            Score = Score + 10
+                            LevelScore = LevelScore + 10
                             IF NOT SkipEndAnimation THEN p5play Switch
                         END IF
 
@@ -573,7 +614,7 @@ SUB EndScreen
                     IF FinalBonus = false THEN
                         FinalBonus = true
                         IF moves < MinMoves THEN
-                            Score = Score + 50
+                            LevelScore = LevelScore + 50
                             p5play Bonus
                         END IF
                     ELSE
@@ -625,6 +666,7 @@ SUB EndScreen
 
         IF NOT SkipEndAnimation THEN _LIMIT 30
     LOOP
+    RecordLevelScore
 END SUB
 
 SUB UpdateArena
@@ -678,7 +720,7 @@ SUB UpdateScore
 
     IF Hovering(Button(3)) THEN
         LINE (Button(3).x, Button(3).y)-STEP(Button(3).w - 1, Button(3).h - 1), _RGB32(127, 127, 127), BF
-        IF MouseClicked THEN TryAgain = true: SetLevel
+        IF MouseClicked THEN ResetLevel
     END IF
 
     IF isLoaded(RestartIcon) THEN
@@ -785,8 +827,8 @@ SUB ShowTutorial
     DIM mx AS INTEGER, my AS INTEGER
     DIM StepNumber AS INTEGER, TotalSteps AS INTEGER
 
-    Level = 2
-    SetLevel
+    Level = 3
+    GenerateLevel
     TotalSteps = 5
 
     StatusText "Tutorial Mode - Click to proceed"
