@@ -1,0 +1,112 @@
+# Builds Lights On for Windows, macOS and Linux with QB64 Phoenix Edition.
+# Every push and pull request uploads the builds as workflow artifacts.
+# Pushing a tag like v1.1 also attaches them to a GitHub release.
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  QB64PE_TAG: v4.7.0-GLFW
+  QB64PE_VERSION: 4.7.0-GLFW
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+          - os: macos-latest
+            name: macos
+          - os: windows-latest
+            name: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install QB64-PE (Linux)
+        if: matrix.name == 'linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$QB64PE_TAG" --repo QB64-Phoenix-Edition/QB64pe -p "qb64pe_lnx-x64-$QB64PE_VERSION.tar.gz" -D "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP/qb64pe_lnx-x64-$QB64PE_VERSION.tar.gz" -C "$RUNNER_TEMP"
+          mkdir -p ~/.local/share/applications
+          "$RUNNER_TEMP/qb64pe/setup_lnx.sh" dont_run
+          test -x "$RUNNER_TEMP/qb64pe/qb64pe"
+
+      - name: Install QB64-PE (macOS)
+        if: matrix.name == 'macos'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$QB64PE_TAG" --repo QB64-Phoenix-Edition/QB64pe -p "qb64pe_osx-$QB64PE_VERSION.tar.gz" -D "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP/qb64pe_osx-$QB64PE_VERSION.tar.gz" -C "$RUNNER_TEMP"
+          sh "$RUNNER_TEMP/qb64pe/setup_osx.command" dont_run
+          test -x "$RUNNER_TEMP/qb64pe/qb64pe"
+
+      - name: Install QB64-PE (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$QB64PE_TAG" --repo QB64-Phoenix-Edition/QB64pe -p "qb64pe_win-x64-$QB64PE_VERSION.7z" -D "$RUNNER_TEMP"
+          7z x "$RUNNER_TEMP/qb64pe_win-x64-$QB64PE_VERSION.7z" -o"$RUNNER_TEMP" > /dev/null
+          test -f "$RUNNER_TEMP/qb64pe/qb64pe.exe"
+
+      - name: Check the solver against the Python reference
+        if: matrix.name != 'windows'
+        run: tools/check_solver.sh "$RUNNER_TEMP/qb64pe/qb64pe" 48
+
+      - name: Build (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          "$RUNNER_TEMP/qb64pe/qb64pe" -x "$PWD/lightson.bas" -o "$PWD/lightson"
+          mkdir -p dist/LightsOn
+          cp -R lightson lightson_start.sh assets README.md LICENSE.md dist/LightsOn/
+          tar czf dist/LightsOn-linux-x64.tar.gz -C dist LightsOn
+
+      - name: Build (macOS)
+        if: matrix.name == 'macos'
+        run: |
+          tools/make_macos_app.sh "$RUNNER_TEMP/qb64pe/qb64pe"
+          mkdir -p dist
+          ditto -c -k --keepParent lightson.app dist/LightsOn-macos.zip
+
+      - name: Build (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/qb64pe/qb64pe.exe" -x "$(cygpath -w "$PWD/lightson.bas")" -o "$(cygpath -w "$PWD/lightson.exe")"
+          mkdir -p dist/LightsOn
+          cp -R lightson.exe assets README.md LICENSE.md dist/LightsOn/
+          (cd dist && 7z a LightsOn-windows-x64.zip LightsOn > /dev/null)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LightsOn-${{ matrix.name }}
+          path: dist/LightsOn-*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Lights On $GITHUB_REF_NAME" --notes-file CHANGELOG.md

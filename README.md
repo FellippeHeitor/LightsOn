@@ -12,12 +12,27 @@ Clicking a bulb toggles the four bulbs around it (not the bulb itself). Turn eve
 
 ## Controls
 
-Click a bulb to press it. `ESC` quits.
+| Input | Action |
+|---|---|
+| Left click, or Space / Enter | Press a bulb |
+| Arrow keys | Move the keyboard cursor |
+| `Z` or right-click | Undo the last press (counts as a move) |
+| `H` | Hint: highlights one bulb from an optimal solution. Forfeits the bonus for that attempt. |
+| `R` | Restart the level (same board) |
+| `ESC` | Pause menu: Resume / Restart / Quit |
+| `F11` or `Alt+Enter` | Toggle fullscreen |
+
+## Scoring
+
+Each board's move target is the real minimum, computed by a solver when the level starts.
+Rating bulbs light up when you finish within 2x, 1.5x and exactly the minimum.
+Finishing in the minimum without a hint earns a +50 bonus.
+The total score is the sum of your best score on each level, so replaying a level can only raise it to your new best.
 
 ## Building
 
 Requires [QB64 Phoenix Edition](https://github.com/QB64-Phoenix-Edition/QB64pe). Tested with **QB64-PE 4.7.0**.
-The code uses `_KEYHIT`, `_SNDPLAYCOPY` and `_FILEEXISTS`, so the original QB64 needs at least version 1.1.
+Older QB64 releases may not compile it: it uses newer keywords such as `_MAX`, `_SHL` and `_TRIM$`.
 
 From the repository root:
 
@@ -26,15 +41,17 @@ qb64pe -x lightson.bas -o lightson        # macOS / Linux
 qb64pe -x lightson.bas -o lightson.exe    # Windows
 ```
 
-The executable must run with the repository root as its working directory, because it loads files from `assets/`.
+Build the executable into the repository root: it loads files from the `assets/` folder next to it.
 
 ## Running
 
 - **Windows:** double-click `lightson.exe`.
-- **macOS:** run `./lightson_start.command` (or double-click it in Finder).
-- **Linux:** run `./lightson` from the repository folder.
+- **macOS:** run `./lightson_start.command` (or double-click it in Finder), or build an app bundle with `tools/make_macos_app.sh [qb64pe path]`.
+- **Linux:** run `./lightson_start.sh`.
 
-Progress is saved to `lightson.dat` next to the executable.
+Progress is saved to `lightson.dat` next to the executable (inside the bundle for the macOS app).
+
+GitHub Actions (`.github/workflows/build.yml`) builds Windows, macOS and Linux packages on every push, and attaches them to a release when a `v*` tag is pushed.
 
 ## Tools
 
