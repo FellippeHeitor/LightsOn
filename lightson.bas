@@ -644,7 +644,7 @@ SUB UpdateScore
     IF elapsed < 0 THEN elapsed = elapsed + 86400 'midnight rollover
     seconds = INT(elapsed)
 
-    _PRINTSTRING (10, _HEIGHT - FontHeight * 1.5), "Level:" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")    Moves:" + STR$(moves) + "    Time elapsed:" + STR$(seconds) + "s"
+    _PRINTSTRING (10, _HEIGHT - FontHeight * 1.5), "Level" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")   Moves:" + STR$(moves) + " /" + STR$(MinMoves) + "   Time:" + STR$(seconds) + "s   Score:" + STR$(TotalScore)
 
     IF Hovering(Button(3)) THEN
         LINE (Button(3).x, Button(3).y)-STEP(Button(3).w - 1, Button(3).h - 1), _RGB32(127, 127, 127), BF
