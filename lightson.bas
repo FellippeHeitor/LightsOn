@@ -664,17 +664,15 @@ SUB UpdateArena
 END SUB
 
 SUB UpdateScore
-    DIM seconds%
+    DIM seconds AS LONG, elapsed AS SINGLE
     COLOR _RGB32(0, 0, 0), _RGB32(255, 255, 255)
     CLS
 
-    IF TIMER > start! THEN
-        seconds% = TIMER - start!
-    ELSE
-        seconds% = 86400 - start: start! = TIMER
-    END IF
+    elapsed = TIMER - start!
+    IF elapsed < 0 THEN elapsed = elapsed + 86400 'midnight rollover
+    seconds = INT(elapsed)
 
-    m$ = "Level:" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")    Moves:" + STR$(moves) + "    Time elapsed:" + STR$(seconds%) + "s"
+    m$ = "Level:" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")    Moves:" + STR$(moves) + "    Time elapsed:" + STR$(seconds) + "s"
     _PRINTSTRING (10, _HEIGHT - FontHeight * 1.5), m$
 
     IF Hovering(Button(3)) THEN
