@@ -507,7 +507,7 @@ SUB EndScreen
                 END IF
 
                 IF EndAnimationStep >= 3 THEN
-                    IF MinMoves <= MinMoves * 3 THEN
+                    IF moves <= MinMoves * 3 THEN
                         IF Snd1 = false THEN p5play Ding: Snd1 = true
                         IF EndAnimationStep = 4 THEN FinalLamp1! = TIMER: Score = Score + 20
 
