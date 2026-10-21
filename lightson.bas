@@ -48,6 +48,7 @@ DIM SHARED PopCount16(0 TO 65535) AS _UNSIGNED _BYTE 'bit counts, filled on firs
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
 DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
 DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this frame
+DIM SHARED CursorI AS INTEGER, CursorJ AS INTEGER, KeyboardActive AS _BYTE 'keyboard cursor cell
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
 CONST LevelCount = 15
@@ -99,6 +100,12 @@ DO
                 END SELECT
             CASE 82, 114 'R
                 ResetLevel
+            CASE 18432: MoveCursor 0, -1 'up
+            CASE 20480: MoveCursor 0, 1 'down
+            CASE 19200: MoveCursor -1, 0 'left
+            CASE 19712: MoveCursor 1, 0 'right
+            CASE 32, 13 'Space / Enter
+                IF KeyboardActive THEN PressBulb CursorI, CursorJ ELSE MoveCursor 0, 0
         END SELECT
 
         _LIMIT 30
@@ -705,7 +712,7 @@ SUB UpdateArena
                 _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOn
             END IF
             IF FoundHover = false AND TutorialMode = false THEN
-                IF Hovering(lights(i, j)) THEN
+                IF (KeyboardActive AND i = CursorI AND j = CursorJ) OR (KeyboardActive = false AND Hovering(lights(i, j))) THEN
                     FoundHover = true
                     LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 255, 255, 100), BF
                 END IF
@@ -756,12 +763,11 @@ SUB HandleBoardClick
     DIM i AS INTEGER, j AS INTEGER
 
     IF NOT MouseClicked THEN EXIT SUB
+    KeyboardActive = false
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
             IF Hovering(lights(i, j)) THEN
-                p5play Switch
-                moves = moves + 1
-                SetState lights(i, j)
+                PressBulb i, j
                 EXIT SUB
             END IF
         NEXT
@@ -787,10 +793,28 @@ FUNCTION ReadKey&
     ReadKey& = k
 END FUNCTION
 
+SUB PressBulb (i AS INTEGER, j AS INTEGER)
+    p5play Switch
+    moves = moves + 1
+    SetState lights(i, j)
+END SUB
+
+SUB MoveCursor (di AS INTEGER, dj AS INTEGER)
+    'The first arrow key press only shows the cursor; later ones move it
+    IF KeyboardActive THEN
+        CursorI = CursorI + di
+        CursorJ = CursorJ + dj
+    END IF
+    KeyboardActive = true
+    CursorI = constrain(CursorI, 1, maxGridW)
+    CursorJ = constrain(CursorJ, 1, maxGridH)
+END SUB
+
 SUB PollMouse
     'Read the mouse once per frame. MouseClicked is true only on the frame the button is released.
     STATIC wasDown AS _BYTE
     WHILE _MOUSEINPUT: WEND
+    IF _MOUSEX <> MouseX OR _MOUSEY <> MouseY THEN KeyboardActive = false 'mouse moved: hide keyboard cursor
     MouseX = _MOUSEX: MouseY = _MOUSEY
     MouseDown = _MOUSEBUTTON(1)
     MouseClicked = wasDown AND NOT MouseDown
