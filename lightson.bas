@@ -41,6 +41,8 @@ DIM SHARED maxW AS INTEGER, maxH AS INTEGER
 DIM SHARED MinMoves AS INTEGER, Score AS _UNSIGNED LONG
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
 DIM SHARED lightID AS INTEGER
+DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
+DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this frame
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
 'from p5js.bas - sound system
@@ -56,7 +58,9 @@ Intro
 DO
     SetLevel
     DO
+        PollMouse
         UpdateScore
+        HandleBoardClick
         UpdateArena
 
         _DISPLAY
@@ -124,6 +128,7 @@ SUB Intro
             _DEST 0
 
             DO
+                PollMouse
                 _PUTIMAGE (_WIDTH / 2 - _WIDTH(LightOn(1)) / 2, 0), LightOn(1)
                 _PUTIMAGE , OverlayScreen
 
@@ -138,8 +143,7 @@ SUB Intro
                     _PRINTSTRING (Button(ii).x + Button(ii).w / 2 - _PRINTWIDTH(Caption(ii)) / 2, Button(ii).y + Button(ii).h / 2 - FontHeight / 2), Caption(ii)
                 NEXT
 
-                IF _MOUSEBUTTON(1) THEN
-                    WHILE _MOUSEBUTTON(1): ii = _MOUSEINPUT: WEND
+                IF MouseClicked THEN
                     IF Hovering(Button(5)) THEN
                         EXIT DO
                     ELSEIF Hovering(Button(4)) THEN
@@ -165,11 +169,8 @@ SUB ClickPause
     DO
         k = _KEYHIT
 
-        WHILE _MOUSEINPUT: WEND
-        IF _MOUSEBUTTON(1) THEN
-            WHILE _MOUSEBUTTON(1): i = _MOUSEINPUT: WEND
-            EXIT DO
-        END IF
+        PollMouse
+        IF MouseClicked THEN EXIT DO
 
         _DISPLAY
         _LIMIT 30
@@ -436,7 +437,7 @@ SUB EndScreen
 
     p5play Piano
     DO
-        WHILE _MOUSEINPUT: WEND
+        PollMouse
 
         IF EndAnimationStep < 70 THEN
             _DEST OverlayScreen
@@ -611,15 +612,14 @@ SUB EndScreen
         IF k = 13 AND EndAnimationStep > 60 THEN EXIT DO
         IF k = 27 THEN SYSTEM
 
-        IF _MOUSEBUTTON(1) AND EndAnimationStep > 60 THEN
-            WHILE _MOUSEBUTTON(1): ii = _MOUSEINPUT: WEND
+        IF MouseClicked AND EndAnimationStep > 60 THEN
             IF Hovering(Button(1)) THEN
                 TryAgain = true
                 EXIT DO
             ELSEIF Hovering(Button(2)) THEN
                 EXIT DO
             END IF
-        ELSEIF _MOUSEBUTTON(1) THEN
+        ELSEIF MouseClicked THEN
             SkipEndAnimation = true
         END IF
 
@@ -656,7 +656,6 @@ SUB UpdateArena
             IF Hovering(lights(i, j)) AND FoundHover = false AND TutorialMode = false THEN
                 FoundHover = true
                 LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 255, 255, 100), BF
-                CheckState lights(i, j)
             END IF
             LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), , B
         NEXT
@@ -679,12 +678,7 @@ SUB UpdateScore
 
     IF Hovering(Button(3)) THEN
         LINE (Button(3).x, Button(3).y)-STEP(Button(3).w - 1, Button(3).h - 1), _RGB32(127, 127, 127), BF
-        IF _MOUSEBUTTON(1) THEN
-            WHILE _MOUSEBUTTON(1): i = _MOUSEINPUT: WEND
-            IF Hovering(Button(3)) THEN
-                TryAgain = true: SetLevel
-            END IF
-        END IF
+        IF MouseClicked THEN TryAgain = true: SetLevel
     END IF
 
     IF isLoaded(RestartIcon) THEN
@@ -706,17 +700,30 @@ FUNCTION Victory%%
     Victory%% = true
 END FUNCTION
 
-SUB CheckState (object AS obj)
-    DIM i AS INTEGER
+SUB HandleBoardClick
+    DIM i AS INTEGER, j AS INTEGER
 
-    IF _MOUSEBUTTON(1) THEN
-        WHILE _MOUSEBUTTON(1): i = _MOUSEINPUT: WEND
-        IF Hovering(object) THEN
-            p5play Switch
-            moves = moves + 1
-            SetState object
-        END IF
-    END IF
+    IF NOT MouseClicked THEN EXIT SUB
+    FOR i = 1 TO maxGridW
+        FOR j = 1 TO maxGridH
+            IF Hovering(lights(i, j)) THEN
+                p5play Switch
+                moves = moves + 1
+                SetState lights(i, j)
+                EXIT SUB
+            END IF
+        NEXT
+    NEXT
+END SUB
+
+SUB PollMouse
+    'Read the mouse once per frame. MouseClicked is true only on the frame the button is released.
+    STATIC wasDown AS _BYTE
+    WHILE _MOUSEINPUT: WEND
+    MouseX = _MOUSEX: MouseY = _MOUSEY
+    MouseDown = _MOUSEBUTTON(1)
+    MouseClicked = wasDown AND NOT MouseDown
+    wasDown = MouseDown
 END SUB
 
 SUB SetState (object AS obj)
@@ -751,8 +758,7 @@ SUB SetState (object AS obj)
 END SUB
 
 FUNCTION Hovering%% (object AS obj)
-    WHILE _MOUSEINPUT: WEND
-    Hovering%% = _MOUSEX > object.x AND _MOUSEX < object.x + object.w AND _MOUSEY > object.y AND _MOUSEY < object.y + object.h
+    Hovering%% = MouseX > object.x AND MouseX < object.x + object.w AND MouseY > object.y AND MouseY < object.y + object.h
 END FUNCTION
 
 SUB MoveMouse (sx AS INTEGER, sy AS INTEGER, dx AS INTEGER, dy AS INTEGER)
