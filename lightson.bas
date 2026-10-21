@@ -41,6 +41,8 @@ DIM SHARED maxW AS INTEGER, maxH AS INTEGER
 DIM SHARED MinMoves AS INTEGER, LevelScore AS LONG
 REDIM SHARED BestLevelScore(1 TO 1) AS LONG 'total score = sum of the best score per level
 DIM SHARED initialState(1 TO 20, 1 TO 20) AS _BYTE 'starting board, restored on restart
+DIM SHARED solution(1 TO 20, 1 TO 20) AS _BYTE 'filled by SolveBoard: bulbs to press
+DIM SHARED PopCount16(0 TO 65535) AS _UNSIGNED _BYTE 'bit counts, filled on first SolveBoard call
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
 DIM SHARED lightID AS INTEGER
 DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
@@ -338,52 +340,42 @@ SUB GenerateLevel
         CASE 1
             maxGridW = 1
             maxGridH = 2
-            MinMoves = 2
             lightID = 2
         CASE 2
             maxGridW = 2
             maxGridH = 2
-            MinMoves = 1
             lightID = 2
         CASE 3, 4
             maxGridW = 4
             maxGridH = 5
-            MinMoves = 11
             lightID = 3
         CASE 5
             maxGridW = 5
             maxGridH = 7
-            MinMoves = 65
             lightID = 4
         CASE 6
             maxGridW = 10
             maxGridH = 10
-            MinMoves = 65
             lightID = 6
         CASE 7, 8
             maxGridW = 7
             maxGridH = 9
-            MinMoves = 90
             lightID = 5
         CASE 9, 10
             maxGridW = 7
             maxGridH = 11
-            MinMoves = 130
             lightID = 7
         CASE 11, 12
             maxGridW = 9
             maxGridH = 11
-            MinMoves = 90
             lightID = 7
         CASE 13, 14
             maxGridW = 11
             maxGridH = 17
-            MinMoves = 180
             lightID = 8
         CASE ELSE
             maxGridW = 20
             maxGridH = 20
-            MinMoves = 230
             lightID = 9
     END SELECT
 
@@ -414,6 +406,8 @@ SUB GenerateLevel
             initialState(i, j) = lights(i, j).IsOn
         NEXT
     NEXT
+
+    MinMoves = SolveBoard
 
     ResetLevel
 END SUB
@@ -552,7 +546,7 @@ SUB EndScreen
                 END IF
 
                 IF EndAnimationStep >= 3 THEN
-                    IF moves <= MinMoves * 3 THEN
+                    IF moves <= MinMoves * 2 THEN
                         IF Snd1 = false THEN p5play Ding: Snd1 = true
                         IF EndAnimationStep = 4 THEN FinalLamp1! = TIMER: LevelScore = LevelScore + 20
 
@@ -572,7 +566,7 @@ SUB EndScreen
                 END IF
 
                 IF EndAnimationStep > 20 THEN
-                    IF moves <= MinMoves * 2 THEN
+                    IF moves <= MinMoves * 1.5 THEN
                         IF Snd2 = false THEN p5play Ding: Snd2 = true
                         IF EndAnimationStep = 21 THEN FinalLamp2! = TIMER: LevelScore = LevelScore + 20
 
@@ -614,12 +608,12 @@ SUB EndScreen
                 IF EndAnimationStep > 60 THEN
                     IF FinalBonus = false THEN
                         FinalBonus = true
-                        IF moves < MinMoves THEN
+                        IF moves <= MinMoves THEN
                             LevelScore = LevelScore + 50
                             p5play Bonus
                         END IF
                     ELSE
-                        IF moves < MinMoves THEN
+                        IF moves <= MinMoves THEN
                             m$ = "Strategy master! +50 bonus points!"
                             COLOR _RGB32(0, 0, 0), 0
                             _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 + FontHeight * 9.5 + 1), m$
@@ -911,6 +905,142 @@ SUB ShowTutorial
     Level = 0
     EXIT SUB
 END SUB
+
+'--- solver begin (tools/check_solver.sh extracts this block)
+FUNCTION SolveBoard% ()
+    'Finds the fewest presses that turn every bulb on, starting from the current board.
+    'Fills SHARED solution() and returns the number of presses (-1 if unsolvable).
+    '
+    'Pressing bulb p toggles its 4 neighbours (not itself). Unknown x(p) = 1 if p is pressed.
+    'For every cell c: XOR of x over c's neighbours = 1 XOR IsOn(c). Solved with Gauss-Jordan
+    'elimination over GF(2); then every combination of the free variables is tried (in Gray-code
+    'order, so each step is one vector XOR) and the solution with the fewest presses is kept.
+    DIM W AS INTEGER, H AS INTEGER, n AS INTEGER, NW AS INTEGER
+    DIM i AS INTEGER, j AS INTEGER, d AS INTEGER, ni AS INTEGER, nj AS INTEGER
+    DIM c AS INTEGER, col AS INTEGER, k AS INTEGER, p AS INTEGER, t AS INTEGER, wd AS INTEGER
+    DIM r AS INTEGER, nFree AS INTEGER, bit AS INTEGER
+    DIM mask AS _UNSIGNED LONG, tmp AS _UNSIGNED LONG, tb AS _BYTE
+    DIM g AS LONG, combos AS LONG, weight AS INTEGER, bestWeight AS INTEGER
+    STATIC tableReady AS _BYTE
+
+    IF NOT tableReady THEN
+        DIM v AS LONG
+        FOR v = 1 TO 65535
+            PopCount16(v) = PopCount16(v \ 2) + (v AND 1)
+        NEXT
+        tableReady = true
+    END IF
+
+    W = maxGridW: H = maxGridH: n = W * H: NW = (n + 31) \ 32
+    REDIM A(0 TO n - 1, 0 TO NW - 1) AS _UNSIGNED LONG, b(0 TO n - 1) AS _BYTE
+    REDIM pivCol(0 TO n - 1) AS INTEGER, freeCol(0 TO n - 1) AS INTEGER
+
+    'Build the system: row c has a 1 for every bulb whose press toggles cell c
+    FOR j = 1 TO H
+        FOR i = 1 TO W
+            c = (j - 1) * W + (i - 1)
+            IF lights(i, j).IsOn = false THEN b(c) = 1
+            FOR d = 0 TO 3
+                ni = i: nj = j
+                SELECT CASE d
+                    CASE 0: ni = i - 1
+                    CASE 1: ni = i + 1
+                    CASE 2: nj = j - 1
+                    CASE 3: nj = j + 1
+                END SELECT
+                IF ni >= 1 AND ni <= W AND nj >= 1 AND nj <= H THEN
+                    p = (nj - 1) * W + (ni - 1)
+                    A(c, p \ 32) = A(c, p \ 32) OR _SHL(1~&, p MOD 32)
+                END IF
+            NEXT
+        NEXT
+    NEXT
+
+    'Gauss-Jordan elimination
+    r = 0
+    FOR col = 0 TO n - 1
+        wd = col \ 32: mask = _SHL(1~&, col MOD 32)
+        p = -1
+        FOR k = r TO n - 1
+            IF A(k, wd) AND mask THEN p = k: EXIT FOR
+        NEXT
+        IF p = -1 THEN
+            freeCol(nFree) = col: nFree = nFree + 1
+        ELSE
+            IF p <> r THEN
+                FOR t = 0 TO NW - 1
+                    tmp = A(r, t): A(r, t) = A(p, t): A(p, t) = tmp
+                NEXT
+                tb = b(r): b(r) = b(p): b(p) = tb
+            END IF
+            FOR k = 0 TO n - 1
+                IF k <> r THEN
+                    IF A(k, wd) AND mask THEN
+                        FOR t = 0 TO NW - 1
+                            A(k, t) = A(k, t) XOR A(r, t)
+                        NEXT
+                        b(k) = b(k) XOR b(r)
+                    END IF
+                END IF
+            NEXT
+            pivCol(r) = col
+            r = r + 1
+        END IF
+    NEXT
+
+    'Rows left without a pivot must read 0 = 0, otherwise there's no solution
+    FOR k = r TO n - 1
+        IF b(k) THEN SolveBoard% = -1: EXIT FUNCTION
+    NEXT
+
+    'Particular solution (all free variables = 0) and one null-space vector per free variable
+    REDIM cur(0 TO NW - 1) AS _UNSIGNED LONG, best(0 TO NW - 1) AS _UNSIGNED LONG
+    REDIM nullVec(0 TO _MAX(nFree, 1) - 1, 0 TO NW - 1) AS _UNSIGNED LONG
+    FOR k = 0 TO r - 1
+        IF b(k) THEN cur(pivCol(k) \ 32) = cur(pivCol(k) \ 32) OR _SHL(1~&, pivCol(k) MOD 32)
+    NEXT
+    FOR t = 0 TO nFree - 1
+        col = freeCol(t)
+        nullVec(t, col \ 32) = _SHL(1~&, col MOD 32)
+        FOR k = 0 TO r - 1
+            IF A(k, col \ 32) AND _SHL(1~&, col MOD 32) THEN
+                nullVec(t, pivCol(k) \ 32) = nullVec(t, pivCol(k) \ 32) OR _SHL(1~&, pivCol(k) MOD 32)
+            END IF
+        NEXT
+    NEXT
+
+    FOR t = 0 TO NW - 1
+        best(t) = cur(t)
+        bestWeight = bestWeight + PopCount16(cur(t) AND &HFFFF~&) + PopCount16(_SHR(cur(t), 16))
+    NEXT
+
+    'Gray-code walk over the free variables (capped so huge null spaces can't stall the game)
+    IF nFree > 22 THEN combos = _SHL(1&, 22) ELSE combos = _SHL(1&, nFree)
+    $CHECKING:OFF
+    FOR g = 1 TO combos - 1
+        bit = 0
+        DO WHILE (g AND _SHL(1&, bit)) = 0: bit = bit + 1: LOOP
+        weight = 0
+        FOR t = 0 TO NW - 1
+            cur(t) = cur(t) XOR nullVec(bit, t)
+            weight = weight + PopCount16(cur(t) AND &HFFFF~&) + PopCount16(_SHR(cur(t), 16))
+        NEXT
+        IF weight < bestWeight THEN
+            bestWeight = weight
+            FOR t = 0 TO NW - 1: best(t) = cur(t): NEXT
+        END IF
+    NEXT
+    $CHECKING:ON
+
+    FOR j = 1 TO H
+        FOR i = 1 TO W
+            p = (j - 1) * W + (i - 1)
+            solution(i, j) = (best(p \ 32) AND _SHL(1~&, p MOD 32)) <> 0
+        NEXT
+    NEXT
+    SolveBoard% = bestWeight
+END FUNCTION
+'--- solver end
 
 'functions below are borrowed from p5js.bas:
 FUNCTION map! (value!, minRange!, maxRange!, newMinRange!, newMaxRange!)

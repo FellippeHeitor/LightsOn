@@ -39,6 +39,7 @@ Progress is saved to `lightson.dat` next to the executable.
 ## Tools
 
 - `tools/solver.py`: reference GF(2) solver used to check the in-game solver. Run `python3 tools/solver.py`.
+- `tools/check_solver.sh [qb64pe path]`: builds the in-game `SolveBoard` as a console program and checks it against `tools/solver.py` on random boards.
 
 ## Credits
 
