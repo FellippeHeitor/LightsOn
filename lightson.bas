@@ -52,6 +52,8 @@ DIM SHARED RightClicked AS _BYTE
 REDIM SHARED UndoI(1 TO 256) AS INTEGER, UndoJ(1 TO 256) AS INTEGER 'pressed cells, most recent last
 DIM SHARED UndoCount AS INTEGER
 DIM SHARED HintUsed AS _BYTE 'a hint this attempt forfeits the bonus
+CONST SaveFile = "lightson.dat"
+DIM SHARED TutorialSeen AS _BYTE, HighestLevel AS INTEGER, SaveFailed AS _BYTE
 DIM SHARED CursorI AS INTEGER, CursorJ AS INTEGER, KeyboardActive AS _BYTE 'keyboard cursor cell
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
@@ -77,6 +79,7 @@ FOR n = 1 TO BulbSizeCount
 NEXT
 
 GameSetup
+LoadProgress
 Intro
 
 DO
@@ -129,7 +132,13 @@ DO
     LOOP UNTIL SecondsSince(LastBulbs) > .3
 
     EndScreen
+    IF Level + 1 > HighestLevel THEN HighestLevel = Level + 1
+    SaveProgress
 LOOP
+
+SaveError: 'save file couldn't be written (e.g. read-only folder): keep playing without saving
+SaveFailed = true
+RESUME NEXT
 
 'Grid size (width, height) for each level, easiest first.
 'Levels after the last one reuse a random entry from level 3 on.
@@ -151,7 +160,7 @@ BulbSizeData:
 DATA 300,120,86,67,60,55,35,30
 
 SUB Intro
-    DIM Alpha AS INTEGER, ii AS INTEGER
+    DIM Alpha AS INTEGER
 
     IF isLoaded(IntroOn) AND isLoaded(IntroOff) THEN
         _DEST OverlayScreen
@@ -180,48 +189,104 @@ SUB Intro
         LOOP
 
         _FONT 16
-
-        IF _FILEEXISTS("lightson.dat") = false AND isLoaded(MouseCursor) THEN
-            'offer tutorial on the first run
-            DIM introScreen AS LONG
-            introScreen = _COPYIMAGE(0) 'redrawn every frame so button shadows don't leave marks
-
-            _DEST OverlayScreen
-            CLS , 0
-            CenteredShadowText _HEIGHT / 2 - FontHeight * 2, "Show instructions?"
-            _DEST 0
-
-            DO
-                PollMouse
-                _PUTIMAGE (0, 0), introScreen
-                _PUTIMAGE , OverlayScreen
-
-                FOR ii = 4 TO 5
-                    DrawButton ii, 170
-                NEXT
-
-                IF MouseClicked THEN
-                    IF Hovering(Button(5)) THEN
-                        EXIT DO
-                    ELSEIF Hovering(Button(4)) THEN
-                        TutorialMode = true
-                        ShowTutorial
-                        TutorialMode = false
-                        EXIT DO
-                    END IF
-                END IF
-
-                _DISPLAY
-                _LIMIT 30
-            LOOP
-
-            _FREEIMAGE introScreen
-
-            'remember the choice either way, so the prompt isn't shown again
-            OPEN "lightson.dat" FOR OUTPUT AS #1
-            CLOSE #1
-        END IF
     END IF
+
+    DIM introScreen AS LONG
+    introScreen = _COPYIMAGE(0) 'redrawn every frame so button shadows don't leave marks
+
+    IF TutorialSeen = false AND isLoaded(MouseCursor) THEN
+        'offer tutorial on the first run
+        IF AskChoice("Show instructions?", 4, 5, introScreen) THEN
+            TutorialMode = true
+            ShowTutorial
+            TutorialMode = false
+        END IF
+        'remember the choice either way, so the prompt isn't shown again
+        TutorialSeen = true
+        SaveProgress
+    ELSEIF HighestLevel > 1 THEN
+        IF AskChoice("Continue from level" + STR$(HighestLevel) + "?", 9, 10, introScreen) THEN Level = HighestLevel - 1
+    END IF
+
+    _FREEIMAGE introScreen
+END SUB
+
+FUNCTION AskChoice%% (question$, leftButton AS INTEGER, rightButton AS INTEGER, background AS LONG)
+    'Show a question with two buttons over the background image.
+    'Returns true for the left button (or Enter), false for the right one (or ESC).
+    DIM k AS LONG
+
+    _DEST OverlayScreen
+    CLS , 0
+    CenteredShadowText _HEIGHT / 2 - FontHeight * 2, question$
+    _DEST 0
+
+    DO
+        PollMouse
+        k = ReadKey
+        _PUTIMAGE (0, 0), background
+        _PUTIMAGE , OverlayScreen
+        DrawButton leftButton, 170
+        DrawButton rightButton, 170
+
+        IF k = 13 OR (MouseClicked AND Hovering(Button(leftButton))) THEN AskChoice%% = true: EXIT DO
+        IF k = 27 OR (MouseClicked AND Hovering(Button(rightButton))) THEN AskChoice%% = false: EXIT DO
+
+        _DISPLAY
+        _LIMIT 30
+    LOOP
+END FUNCTION
+
+SUB LoadProgress
+    'Save file: one key=value per line (version, tutorialSeen, highestLevel, totalScore, best.<level>)
+    DIM f AS INTEGER, l$, p AS INTEGER, key$, value AS LONG, lv AS LONG
+
+    IF _FILEEXISTS(SaveFile) = false THEN EXIT SUB
+    TutorialSeen = true 'any save file, even the empty one older versions wrote, means the prompt was answered
+
+    f = FREEFILE
+    OPEN SaveFile FOR INPUT AS #f
+    DO UNTIL EOF(f)
+        LINE INPUT #f, l$
+        p = INSTR(l$, "=")
+        IF p > 0 THEN
+            key$ = LCASE$(_TRIM$(LEFT$(l$, p - 1)))
+            value = VAL(MID$(l$, p + 1))
+            SELECT CASE key$
+                CASE "tutorialseen": TutorialSeen = (value <> 0)
+                CASE "highestlevel": HighestLevel = constrain(value, 0, 32000)
+                CASE ELSE
+                    IF LEFT$(key$, 5) = "best." THEN
+                        lv = VAL(MID$(key$, 6))
+                        IF lv >= 1 AND lv <= 32000 THEN
+                            IF lv > UBOUND(BestLevelScore) THEN REDIM _PRESERVE BestLevelScore(1 TO lv) AS LONG
+                            BestLevelScore(lv) = value
+                        END IF
+                    END IF
+            END SELECT
+        END IF
+    LOOP
+    CLOSE #f
+END SUB
+
+SUB SaveProgress
+    DIM f AS INTEGER, i AS INTEGER
+
+    SaveFailed = false
+    ON ERROR GOTO SaveError
+    f = FREEFILE
+    OPEN SaveFile FOR OUTPUT AS #f
+    IF SaveFailed THEN ON ERROR GOTO 0: EXIT SUB
+
+    PRINT #f, "version=1"
+    PRINT #f, "tutorialSeen=" + LTRIM$(STR$(-TutorialSeen))
+    PRINT #f, "highestLevel=" + LTRIM$(STR$(HighestLevel))
+    PRINT #f, "totalScore=" + LTRIM$(STR$(TotalScore))
+    FOR i = 1 TO UBOUND(BestLevelScore)
+        IF BestLevelScore(i) > 0 THEN PRINT #f, "best." + LTRIM$(STR$(i)) + "=" + LTRIM$(STR$(BestLevelScore(i)))
+    NEXT
+    CLOSE #f
+    ON ERROR GOTO 0
 END SUB
 
 FUNCTION PauseMenu%
@@ -363,7 +428,7 @@ SUB GameSetup
     END IF
 
     'Set buttons:
-    REDIM Button(1 TO 8) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
+    REDIM Button(1 TO 10) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
     DIM b AS INTEGER
     b = b + 1: Caption(b) = "Try again"
@@ -417,6 +482,16 @@ SUB GameSetup
         Button(b).x = _WIDTH / 2 - Button(b).w / 2
         Button(b).y = _HEIGHT / 2 - 60 + p * 55
     NEXT
+
+    'Continue prompt (buttons 9 and 10), in the same spots as Yes / No
+    b = b + 1: Caption(b) = "Continue"
+    Button(b) = Button(4)
+    Button(b).w = _PRINTWIDTH(Caption(b)) + 40
+    Button(b).x = _WIDTH / 2 - 10 - Button(b).w
+
+    b = b + 1: Caption(b) = "Level 1"
+    Button(b) = Button(5)
+    Button(b).w = _PRINTWIDTH(Caption(b)) + 40
 END SUB
 
 FUNCTION PickBulbSize% (cellSize AS INTEGER)
