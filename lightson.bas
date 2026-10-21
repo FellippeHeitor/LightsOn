@@ -4,7 +4,7 @@
 'Original concept by Avi Olti, Gyora Benedek, Zvi Herman, Revital Bloomberg, Avi Weiner and Michael Ganor
 'https://en.wikipedia.org/wiki/Lights_Out_(game)
 '
-'Assets sources acknowledged inside SUB GameSetup
+'Asset credits are in README.md
 
 OPTION _EXPLICIT
 
@@ -27,27 +27,30 @@ END TYPE
 
 RANDOMIZE TIMER
 
+CONST BulbSizeCount = 8
 DIM SHARED Arena AS LONG, OverlayScreen AS LONG, Bg AS LONG
-DIM SHARED LightOn(1 TO 9) AS LONG, LightOff(1 TO 9) AS LONG
+DIM SHARED IntroOn AS LONG, IntroOff AS LONG 'full-size bulbs for the intro
+DIM SHARED BulbOn(1 TO BulbSizeCount) AS LONG, BulbOff(1 TO BulbSizeCount) AS LONG, BulbSize(1 TO BulbSizeCount) AS INTEGER
+DIM SHARED GridOn AS LONG, GridOff AS LONG 'bulb images sized for the current grid
+DIM SHARED LampOn AS LONG, LampOff AS LONG 'rating lamps on the end screen
 DIM SHARED RestartIcon AS LONG, MouseCursor AS LONG
 DIM SHARED Ding AS LONG, Piano AS LONG, Switch AS LONG, Bonus AS LONG
 DIM SHARED Arial AS LONG, FontHeight AS INTEGER
 DIM SHARED maxGridW AS INTEGER, maxGridH AS INTEGER
 DIM SHARED lights(1 TO 20, 1 TO 20) AS obj
-DIM SHARED start!, moves AS INTEGER, m$
-DIM SHARED i AS INTEGER, j AS INTEGER, Level AS INTEGER
-DIM SHARED k AS LONG, Alpha AS INTEGER
-DIM SHARED maxW AS INTEGER, maxH AS INTEGER
+DIM SHARED start!, moves AS INTEGER, Level AS INTEGER
 DIM SHARED MinMoves AS INTEGER, LevelScore AS LONG
 REDIM SHARED BestLevelScore(1 TO 1) AS LONG 'total score = sum of the best score per level
 DIM SHARED initialState(1 TO 20, 1 TO 20) AS _BYTE 'starting board, restored on restart
 DIM SHARED solution(1 TO 20, 1 TO 20) AS _BYTE 'filled by SolveBoard: bulbs to press
 DIM SHARED PopCount16(0 TO 65535) AS _UNSIGNED _BYTE 'bit counts, filled on first SolveBoard call
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
-DIM SHARED lightID AS INTEGER
 DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
 DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this frame
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
+
+CONST LevelCount = 15
+DIM SHARED LevelGridW(1 TO LevelCount) AS INTEGER, LevelGridH(1 TO LevelCount) AS INTEGER
 
 'from p5js.bas - sound system
 TYPE new_SoundHandle
@@ -55,6 +58,16 @@ TYPE new_SoundHandle
     sync AS _BYTE
 END TYPE
 REDIM SHARED loadedSounds(0) AS new_SoundHandle
+
+DIM n AS INTEGER, k AS LONG
+RESTORE LevelData
+FOR n = 1 TO LevelCount
+    READ LevelGridW(n), LevelGridH(n)
+NEXT
+RESTORE BulbSizeData
+FOR n = 1 TO BulbSizeCount
+    READ BulbSize(n)
+NEXT
 
 GameSetup
 Intro
@@ -92,27 +105,46 @@ DO
     EndScreen
 LOOP
 
+'Grid size (width, height) for each level, easiest first.
+'Levels after the last one reuse a random entry from level 3 on.
+LevelData:
+DATA 1,2
+DATA 2,2
+DATA 4,5,4,5
+DATA 5,7
+DATA 7,9,7,9
+DATA 7,11,7,11
+DATA 10,10
+DATA 9,11,9,11
+DATA 11,17,11,17
+DATA 20,20
+
+'Pre-scaled bulb images in assets/ (lightonNN.png / lightoffNN.png), largest first.
+'Runtime downscaling of the full-size image looks jagged, so these are kept.
+BulbSizeData:
+DATA 300,120,86,67,60,55,35,30
+
 SUB Intro
-    'Show intro
-    IF isLoaded(LightOn(1)) AND isLoaded(LightOff(1)) THEN
+    DIM Alpha AS INTEGER, ii AS INTEGER
+
+    IF isLoaded(IntroOn) AND isLoaded(IntroOff) THEN
         _DEST OverlayScreen
         CLS , 0
         COLOR _RGB32(255, 255, 255), 0
         _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH("Lights On!") / 2, _HEIGHT - FontHeight * 2), "Lights On!"
         _DEST 0
 
-        _PUTIMAGE (_WIDTH / 2 - _WIDTH(LightOff(1)) / 2, 0), LightOff(1)
+        _PUTIMAGE (_WIDTH / 2 - _WIDTH(IntroOff) / 2, 0), IntroOff
         _DELAY .5
-        Alpha = 0
         p5play Piano
         _FONT 8
         DO
             IF Alpha < 255 THEN Alpha = Alpha + 5 ELSE EXIT DO
             _SETALPHA Alpha, , OverlayScreen
             _CLEARCOLOR _RGB32(0, 0, 0), OverlayScreen
-            _SETALPHA Alpha, , LightOn(1)
+            _SETALPHA Alpha, , IntroOn
 
-            _PUTIMAGE (_WIDTH / 2 - _WIDTH(LightOn(1)) / 2, 0), LightOn(1)
+            _PUTIMAGE (_WIDTH / 2 - _WIDTH(IntroOn) / 2, 0), IntroOn
             _PUTIMAGE , OverlayScreen
             COLOR _RGBA32(255, 255, 255, Alpha), 0
             _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH("Fellippe Heitor, 2017") / 2, _HEIGHT - FontHeight * 1.5), "Fellippe Heitor, 2017"
@@ -125,31 +157,18 @@ SUB Intro
 
         IF _FILEEXISTS("lightson.dat") = false AND isLoaded(MouseCursor) THEN
             'offer tutorial on the first run
-            DIM ii AS INTEGER
-
             _DEST OverlayScreen
             CLS , 0
-            m$ = "Show instructions?"
-            COLOR _RGB32(0, 0, 0), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 - FontHeight * 2 + 1), m$
-            COLOR _RGB32(255, 255, 255), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 - FontHeight * 2), m$
+            CenteredShadowText _HEIGHT / 2 - FontHeight * 2, "Show instructions?"
             _DEST 0
 
             DO
                 PollMouse
-                _PUTIMAGE (_WIDTH / 2 - _WIDTH(LightOn(1)) / 2, 0), LightOn(1)
+                _PUTIMAGE (_WIDTH / 2 - _WIDTH(IntroOn) / 2, 0), IntroOn
                 _PUTIMAGE , OverlayScreen
 
                 FOR ii = 4 TO 5
-                    IF Hovering(Button(ii)) THEN
-                        LINE (Button(ii).x + 5, Button(ii).y + 5)-STEP(Button(ii).w, Button(ii).h), _RGB32(0, 0, 0), BF
-                        LINE (Button(ii).x, Button(ii).y)-STEP(Button(ii).w, Button(ii).h), _RGB32(255, 255, 255), BF
-                    ELSE
-                        LINE (Button(ii).x, Button(ii).y)-STEP(Button(ii).w, Button(ii).h), _RGBA32(255, 255, 255, 170), BF
-                    END IF
-                    COLOR _RGB32(0, 0, 0), 0
-                    _PRINTSTRING (Button(ii).x + Button(ii).w / 2 - _PRINTWIDTH(Caption(ii)) / 2, Button(ii).y + Button(ii).h / 2 - FontHeight / 2), Caption(ii)
+                    DrawButton ii, 170
                 NEXT
 
                 IF MouseClicked THEN
@@ -174,7 +193,9 @@ SUB Intro
     END IF
 END SUB
 
-SUB ClickPause
+FUNCTION ClickPause%%
+    'Wait for a click, Enter or ESC. Returns true if ESC was pressed.
+    DIM k AS LONG
     DO
         k = _KEYHIT
 
@@ -184,7 +205,8 @@ SUB ClickPause
         _DISPLAY
         _LIMIT 30
     LOOP UNTIL k = 27 OR k = 13
-END SUB
+    ClickPause%% = (k = 27)
+END FUNCTION
 
 SUB CenteredText (Text$)
     DIM tWidth AS INTEGER, tHeight AS INTEGER
@@ -199,6 +221,30 @@ SUB CenteredText (Text$)
     _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(Text$) / 2, _HEIGHT / 2 - FontHeight / 2), Text$
 END SUB
 
+SUB ShadowText (x AS INTEGER, y AS INTEGER, Text$)
+    'White text with a 1px black shadow
+    COLOR _RGB32(0, 0, 0), 0
+    _PRINTSTRING (x + 1, y + 1), Text$
+    COLOR _RGB32(255, 255, 255), 0
+    _PRINTSTRING (x, y), Text$
+END SUB
+
+SUB CenteredShadowText (y AS INTEGER, Text$)
+    ShadowText _WIDTH / 2 - _PRINTWIDTH(Text$) / 2, y, Text$
+END SUB
+
+SUB DrawButton (idx AS INTEGER, idleAlpha AS INTEGER)
+    'Hovered buttons are solid white with a drop shadow; idle ones are translucent
+    IF Hovering(Button(idx)) THEN
+        LINE (Button(idx).x + 5, Button(idx).y + 5)-STEP(Button(idx).w, Button(idx).h), _RGB32(0, 0, 0), BF
+        LINE (Button(idx).x, Button(idx).y)-STEP(Button(idx).w, Button(idx).h), _RGB32(255, 255, 255), BF
+    ELSE
+        LINE (Button(idx).x, Button(idx).y)-STEP(Button(idx).w, Button(idx).h), _RGBA32(255, 255, 255, idleAlpha), BF
+    END IF
+    COLOR _RGB32(0, 0, 0), 0
+    _PRINTSTRING (Button(idx).x + Button(idx).w / 2 - _PRINTWIDTH(Caption(idx)) / 2, Button(idx).y + Button(idx).h / 2 - FontHeight / 2), Caption(idx)
+END SUB
+
 SUB StatusText (Text$)
     COLOR _RGB32(0, 0, 0), _RGB32(255, 255, 255)
     CLS
@@ -207,42 +253,21 @@ SUB StatusText (Text$)
 END SUB
 
 SUB GameSetup
-    'Acknowledgements:
-    '--------------------------------------------------------------------------------------------------------------------
-    'Light bulb images from https://blog.1000bulbs.com/home/flip-the-switch-how-an-incandescent-light-bulb-works
-    'End level bg from http://blog-sap.com/analytics/2013/06/14/sap-lumira-new-software-update-general-availability-of-cloud-version-and-emeauk-flash-sale-at-bi2013/
-    'Ding sound: https://www.freesound.org/people/Flo_Rayen/sounds/191835/
-    'Bonus sound: http://freesound.org/people/LittleRobotSoundFactory/sounds/274183/
-    'Piano sound: https://www.freesound.org/people/FoolBoyMedia/sounds/352655/
-    'Switch sound: https://www.freesound.org/people/Mindloop/sounds/253659/
-    'App icon: http://www.iconarchive.com/show/small-n-flat-icons-by-paomedia/light-bulb-icon.html
-    'Restart icon: http://www.iconarchive.com/show/windows-8-icons-by-icons8/Computer-Hardware-Restart-icon.html
-    'Mouse cursor icon: http://www.iconarchive.com/show/windows-8-icons-by-icons8/Very-Basic-Cursor-icon.html
-    '--------------------------------------------------------------------------------------------------------------------
+    DIM n AS INTEGER, sz$
 
     'Load assets:
     Arena = _NEWIMAGE(600, 600, 32)
 
     'Arial = _LOADFONT("arial.ttf", 24)
-    LightOn(1) = loadImage("assets/lighton.png")
-    LightOn(2) = loadImage("assets/lighton300.png")
-    LightOn(3) = loadImage("assets/lighton120.png")
-    LightOn(4) = loadImage("assets/lighton86.png")
-    LightOn(5) = loadImage("assets/lighton67.png")
-    LightOn(6) = loadImage("assets/lighton60.png")
-    LightOn(7) = loadImage("assets/lighton55.png")
-    LightOn(8) = loadImage("assets/lighton35.png")
-    LightOn(9) = loadImage("assets/lighton30.png")
-
-    LightOff(1) = loadImage("assets/lightoff.png")
-    LightOff(2) = loadImage("assets/lightoff300.png")
-    LightOff(3) = loadImage("assets/lightoff120.png")
-    LightOff(4) = loadImage("assets/lightoff86.png")
-    LightOff(5) = loadImage("assets/lightoff67.png")
-    LightOff(6) = loadImage("assets/lightoff60.png")
-    LightOff(7) = loadImage("assets/lightoff55.png")
-    LightOff(8) = loadImage("assets/lightoff35.png")
-    LightOff(9) = loadImage("assets/lightoff30.png")
+    IntroOn = loadImage("assets/lighton.png")
+    IntroOff = loadImage("assets/lightoff.png")
+    FOR n = 1 TO BulbSizeCount
+        sz$ = LTRIM$(STR$(BulbSize(n)))
+        BulbOn(n) = loadImage("assets/lighton" + sz$ + ".png")
+        BulbOff(n) = loadImage("assets/lightoff" + sz$ + ".png")
+    NEXT
+    n = PickBulbSize(120)
+    LampOn = BulbOn(n): LampOff = BulbOff(n)
 
     Bg = loadImage("assets/bg.jpg")
     RestartIcon = loadImage("assets/restart.png")
@@ -259,7 +284,7 @@ SUB GameSetup
     'Screen setup:
     SCREEN _NEWIMAGE(600, 600 + FontHeight * 2, 32)
     DO UNTIL _SCREENEXISTS: _LIMIT 30: LOOP
-    _TITLE "Lights On" + CHR$(0)
+    _TITLE "Lights On"
 
     OverlayScreen = _NEWIMAGE(_WIDTH / 2, _HEIGHT / 2, 32)
 
@@ -313,6 +338,15 @@ SUB GameSetup
     Button(b).h = 40
 END SUB
 
+FUNCTION PickBulbSize% (cellSize AS INTEGER)
+    'Index of the largest pre-scaled bulb that fits in the cell (the smallest one if none fit)
+    DIM n AS INTEGER
+    FOR n = 1 TO BulbSizeCount
+        IF BulbSize(n) <= cellSize + 1 THEN PickBulbSize% = n: EXIT FUNCTION
+    NEXT
+    PickBulbSize% = BulbSizeCount
+END FUNCTION
+
 FUNCTION loadImage& (file$)
     DIM tempHandle&
 
@@ -332,70 +366,31 @@ END FUNCTION
 
 SUB GenerateLevel
     'Pick the grid for the current level, scramble it and save the starting state
-    DIM i AS INTEGER, j AS INTEGER
-    DIM LevelSettings AS INTEGER
-    IF Level <= 15 THEN LevelSettings = Level ELSE LevelSettings = _CEIL(RND * 13) + 2
+    DIM i AS INTEGER, j AS INTEGER, n AS INTEGER
+    DIM cellW AS INTEGER, cellH AS INTEGER
 
-    SELECT CASE LevelSettings
-        CASE 1
-            maxGridW = 1
-            maxGridH = 2
-            lightID = 2
-        CASE 2
-            maxGridW = 2
-            maxGridH = 2
-            lightID = 2
-        CASE 3, 4
-            maxGridW = 4
-            maxGridH = 5
-            lightID = 3
-        CASE 5
-            maxGridW = 5
-            maxGridH = 7
-            lightID = 4
-        CASE 6
-            maxGridW = 10
-            maxGridH = 10
-            lightID = 6
-        CASE 7, 8
-            maxGridW = 7
-            maxGridH = 9
-            lightID = 5
-        CASE 9, 10
-            maxGridW = 7
-            maxGridH = 11
-            lightID = 7
-        CASE 11, 12
-            maxGridW = 9
-            maxGridH = 11
-            lightID = 7
-        CASE 13, 14
-            maxGridW = 11
-            maxGridH = 17
-            lightID = 8
-        CASE ELSE
-            maxGridW = 20
-            maxGridH = 20
-            lightID = 9
-    END SELECT
+    IF Level <= LevelCount THEN n = Level ELSE n = _CEIL(RND * (LevelCount - 2)) + 2
+    maxGridW = LevelGridW(n)
+    maxGridH = LevelGridH(n)
 
-    maxW = _WIDTH(Arena) / maxGridW
-    maxH = _HEIGHT(Arena) / maxGridH
+    cellW = _WIDTH(Arena) / maxGridW
+    cellH = _HEIGHT(Arena) / maxGridH
+    n = PickBulbSize(cellH - 1)
+    GridOn = BulbOn(n): GridOff = BulbOff(n)
 
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
-            lights(i, j).x = i * maxW - maxW
-            lights(i, j).y = j * maxH - maxH
-            lights(i, j).w = maxW - 1
-            lights(i, j).h = maxH - 1
+            lights(i, j).x = i * cellW - cellW
+            lights(i, j).y = j * cellH - cellH
+            lights(i, j).w = cellW - 1
+            lights(i, j).h = cellH - 1
             lights(i, j).i = i
             lights(i, j).j = j
             lights(i, j).IsOn = false
         NEXT
     NEXT
 
-    DIM rndState AS INTEGER
-    FOR rndState = 1 TO maxGridW / 3
+    FOR n = 1 TO maxGridW / 3
         i = _CEIL(RND * maxGridW)
         j = _CEIL(RND * maxGridH)
         SetState lights(i, j)
@@ -451,17 +446,12 @@ SUB EndScreen
     DIM SkipEndAnimation AS _BYTE
     DIM BgXOffset AS SINGLE, BgYOffset AS SINGLE
     DIM BgXSpeed AS SINGLE, BgYSpeed AS SINGLE
+    DIM Alpha AS INTEGER, b AS INTEGER, ii AS INTEGER, k AS LONG
+    DIM lampX AS INTEGER, lampY AS INTEGER, lampSize AS INTEGER
 
-    Snd1 = false: Snd2 = false: Snd3 = false
-    FinalBonus = false
-
-    IF isLoaded(LightOn(3)) THEN _SETALPHA 255, , LightOn(3)
-
-    Alpha = 0
     TryAgain = false
     LevelScore = 0
     EndAnimationStep = 1
-    SkipEndAnimation = false
 
     BgXSpeed = .5
     BgYSpeed = .3
@@ -477,24 +467,10 @@ SUB EndScreen
         IF EndAnimationStep < 70 THEN
             _DEST OverlayScreen
             CLS , 0
-            m$ = "Level" + STR$(Level) + " - All Lights On!"
-            COLOR _RGB32(0, 0, 0), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 - 80 - FontHeight + 1), m$
-            COLOR _RGB32(255, 255, 255), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 - 80 - FontHeight), m$
-
-            m$ = "Moves used:" + STR$(moves)
-            COLOR _RGB32(0, 0, 0), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 + FontHeight * 2.5 + 1), m$
-            COLOR _RGB32(255, 255, 255), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 + FontHeight * 2.5), m$
-
+            CenteredShadowText _HEIGHT / 2 - 80 - FontHeight, "Level" + STR$(Level) + " - All Lights On!"
+            CenteredShadowText _HEIGHT / 2 + FontHeight * 2.5, "Moves used:" + STR$(moves)
             RecordLevelScore
-            m$ = "Score:" + STR$(LevelScore) + "  (best:" + STR$(BestLevelScore(Level)) + ")   Total:" + STR$(TotalScore)
-            COLOR _RGB32(0, 0, 0), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 + FontHeight * 3.5 + 1), m$
-            COLOR _RGB32(255, 255, 255), 0
-            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 + FontHeight * 3.5), m$
+            CenteredShadowText _HEIGHT / 2 + FontHeight * 3.5, "Score:" + STR$(LevelScore) + "  (best:" + STR$(BestLevelScore(Level)) + ")   Total:" + STR$(TotalScore)
         END IF
 
         _DEST 0
@@ -523,12 +499,12 @@ SUB EndScreen
                 ELSE
                     SlideOpen = 600
                     EndAnimationStep = 3
-                    i = _WIDTH / 2 - (SlideOpen / 3.5)
-                    j = _HEIGHT / 2 - SlideOpen / 5 + FontHeight * 1.5
+                    lampSize = SlideOpen / 5
+                    lampX = _WIDTH / 2 - (SlideOpen / 3.5)
+                    lampY = _HEIGHT / 2 - lampSize + FontHeight * 1.5
                 END IF
 
                 _PUTIMAGE , OverlayScreen
-                DIM b AS INTEGER
                 b = map(SlideOpen, 0, 600, 255, 0)
                 LINE (0, _HEIGHT / 2 - 125 + FontHeight * 1.5)-STEP(SlideOpen, 130), _RGB32(255, 255, 255), BF
                 LINE (0, _HEIGHT / 2 - 120 + FontHeight * 1.5)-STEP(SlideOpen, 120), _RGB32(b * 1.5, b * 1.5 - 50, 0), BF
@@ -539,71 +515,15 @@ SUB EndScreen
                 LINE (0, _HEIGHT / 2 - 125 + FontHeight * 1.5)-STEP(SlideOpen, 130), _RGB32(255, 255, 255), BF
                 LINE (0, _HEIGHT / 2 - 120 + FontHeight * 1.5)-STEP(SlideOpen, 120), _RGB32(b, b - 20, 0), BF
 
-                IF isLoaded(LightOff(3)) THEN
-                    _PUTIMAGE (i, j), LightOff(3)
-                    _PUTIMAGE (i + SlideOpen / 5, j), LightOff(3)
-                    _PUTIMAGE (i + (SlideOpen / 5) * 2, j), LightOff(3)
+                IF isLoaded(LampOff) THEN
+                    FOR ii = 0 TO 2
+                        _PUTIMAGE (lampX + lampSize * ii, lampY), LampOff
+                    NEXT
                 END IF
 
-                IF EndAnimationStep >= 3 THEN
-                    IF moves <= MinMoves * 2 THEN
-                        IF Snd1 = false THEN p5play Ding: Snd1 = true
-                        IF EndAnimationStep = 4 THEN FinalLamp1! = TIMER: LevelScore = LevelScore + 20
-
-                        IF EndAnimationStep <= 20 THEN
-                            LevelScore = LevelScore + 10
-                            IF NOT SkipEndAnimation THEN p5play Switch
-                        END IF
-
-                        IF isLoaded(LightOn(3)) THEN
-                            _SETALPHA constrain(map(TIMER - FinalLamp1!, 0, .3, 0, 255), 0, 255), , LightOn(3)
-                            _PUTIMAGE (i, j), LightOn(3)
-                        ELSE
-                            LINE (i, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(111, 227, 39), BF
-                            LINE (i, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(0, 0, 0), B
-                        END IF
-                    END IF
-                END IF
-
-                IF EndAnimationStep > 20 THEN
-                    IF moves <= MinMoves * 1.5 THEN
-                        IF Snd2 = false THEN p5play Ding: Snd2 = true
-                        IF EndAnimationStep = 21 THEN FinalLamp2! = TIMER: LevelScore = LevelScore + 20
-
-                        IF EndAnimationStep <= 40 THEN
-                            LevelScore = LevelScore + 10
-                            IF NOT SkipEndAnimation THEN p5play Switch
-                        END IF
-
-                        IF isLoaded(LightOn(3)) THEN
-                            _SETALPHA constrain(map(TIMER - FinalLamp2!, 0, .3, 0, 255), 0, 255), , LightOn(3)
-                            _PUTIMAGE (i + SlideOpen / 5, j), LightOn(3)
-                        ELSE
-                            LINE (i + SlideOpen / 5, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(111, 227, 39), BF
-                            LINE (i + SlideOpen / 5, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(0, 0, 0), B
-                        END IF
-                    END IF
-                END IF
-
-                IF EndAnimationStep > 40 THEN
-                    IF moves <= MinMoves THEN
-                        IF Snd3 = false THEN p5play Ding: Snd3 = true
-                        IF EndAnimationStep = 41 THEN FinalLamp3! = TIMER: LevelScore = LevelScore + 20
-
-                        IF EndAnimationStep <= 60 THEN
-                            LevelScore = LevelScore + 10
-                            IF NOT SkipEndAnimation THEN p5play Switch
-                        END IF
-
-                        IF isLoaded(LightOn(3)) THEN
-                            _SETALPHA constrain(map(TIMER - FinalLamp3!, 0, .3, 0, 255), 0, 255), , LightOn(3)
-                            _PUTIMAGE (i + (SlideOpen / 5) * 2, j), LightOn(3)
-                        ELSE
-                            LINE (i + (SlideOpen / 5) * 2, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(111, 227, 39), BF
-                            LINE (i + (SlideOpen / 5) * 2, j)-STEP(SlideOpen / 5, SlideOpen / 5), _RGB32(0, 0, 0), B
-                        END IF
-                    END IF
-                END IF
+                DrawRatingLamp 0, MinMoves * 2, 4, 20, EndAnimationStep, FinalLamp1!, Snd1, lampX, lampY, lampSize, SkipEndAnimation
+                DrawRatingLamp 1, MinMoves * 1.5, 21, 40, EndAnimationStep, FinalLamp2!, Snd2, lampX, lampY, lampSize, SkipEndAnimation
+                DrawRatingLamp 2, MinMoves, 41, 60, EndAnimationStep, FinalLamp3!, Snd3, lampX, lampY, lampSize, SkipEndAnimation
 
                 IF EndAnimationStep > 60 THEN
                     IF FinalBonus = false THEN
@@ -614,11 +534,7 @@ SUB EndScreen
                         END IF
                     ELSE
                         IF moves <= MinMoves THEN
-                            m$ = "Strategy master! +50 bonus points!"
-                            COLOR _RGB32(0, 0, 0), 0
-                            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2 + 1, _HEIGHT / 2 + FontHeight * 9.5 + 1), m$
-                            COLOR _RGB32(255, 255, 255), 0
-                            _PRINTSTRING (_WIDTH / 2 - _PRINTWIDTH(m$) / 2, _HEIGHT / 2 + FontHeight * 9.5), m$
+                            CenteredShadowText _HEIGHT / 2 + FontHeight * 9.5, "Strategy master! +50 bonus points!"
                         END IF
                     END IF
                 END IF
@@ -626,18 +542,8 @@ SUB EndScreen
 
         'Buttons
         IF EndAnimationStep > 60 THEN
-            DIM ii AS INTEGER
             FOR ii = 1 TO 2
-                IF Hovering(Button(ii)) THEN
-                    LINE (Button(ii).x + 5, Button(ii).y + 5)-STEP(Button(ii).w, Button(ii).h), _RGB32(0, 0, 0), BF
-                    LINE (Button(ii).x, Button(ii).y)-STEP(Button(ii).w, Button(ii).h), _RGB32(255, 255, 255), BF
-                ELSE
-                    LINE (Button(ii).x, Button(ii).y)-STEP(Button(ii).w, Button(ii).h), _RGBA32(255, 255, 255, 20), BF
-                END IF
-                'COLOR _RGB32(255, 255, 255), 0
-                '_PRINTSTRING (Button(ii).x + Button(ii).w / 2 - _PRINTWIDTH(Caption(ii)) / 2 + 1, Button(ii).y + Button(ii).h / 2 - FontHeight / 2 + 1), Caption(ii)
-                COLOR _RGB32(0, 0, 0), 0
-                _PRINTSTRING (Button(ii).x + Button(ii).w / 2 - _PRINTWIDTH(Caption(ii)) / 2, Button(ii).y + Button(ii).h / 2 - FontHeight / 2), Caption(ii)
+                DrawButton ii, 20
             NEXT
         END IF
 
@@ -664,7 +570,33 @@ SUB EndScreen
     RecordLevelScore
 END SUB
 
+SUB DrawRatingLamp (index AS INTEGER, threshold AS SINGLE, firstStep AS INTEGER, lastStep AS INTEGER, animStep AS INTEGER, lampTimer AS SINGLE, soundPlayed AS _BYTE, lampX AS INTEGER, lampY AS INTEGER, lampSize AS INTEGER, skipAnim AS _BYTE)
+    'One of the three end-screen rating lamps. It lights up from firstStep if the moves used
+    'are within threshold, adding points every frame until lastStep.
+    DIM x AS INTEGER
+
+    IF animStep < firstStep OR moves > threshold THEN EXIT SUB
+    x = lampX + lampSize * index
+
+    IF soundPlayed = false THEN p5play Ding: soundPlayed = true
+    IF animStep = firstStep THEN lampTimer = TIMER: LevelScore = LevelScore + 20
+
+    IF animStep <= lastStep THEN
+        LevelScore = LevelScore + 10
+        IF NOT skipAnim THEN p5play Switch
+    END IF
+
+    IF isLoaded(LampOn) THEN
+        _SETALPHA constrain(map(TIMER - lampTimer, 0, .3, 0, 255), 0, 255), , LampOn
+        _PUTIMAGE (x, lampY), LampOn
+    ELSE
+        LINE (x, lampY)-STEP(lampSize, lampSize), _RGB32(111, 227, 39), BF
+        LINE (x, lampY)-STEP(lampSize, lampSize), _RGB32(0, 0, 0), B
+    END IF
+END SUB
+
 SUB UpdateArena
+    DIM i AS INTEGER, j AS INTEGER
     DIM imgWidth AS INTEGER, imgHeight AS INTEGER
     DIM FoundHover AS _BYTE
 
@@ -675,24 +607,26 @@ SUB UpdateArena
     CLS
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
-            IF isLoaded(LightOff(lightID)) THEN
-                _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), LightOff(lightID)
+            IF isLoaded(GridOff) THEN
+                _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOff
             END IF
             IF lights(i, j).IsOn THEN
-                IF isLoaded(LightOn(lightID)) THEN
+                IF isLoaded(GridOn) THEN
                     IF TIMER - lights(i, j).lastSwitch < .3 THEN
-                        _SETALPHA constrain(map(TIMER - lights(i, j).lastSwitch, 0, .3, 0, 255), 0, 255), , LightOn(lightID)
+                        _SETALPHA constrain(map(TIMER - lights(i, j).lastSwitch, 0, .3, 0, 255), 0, 255), , GridOn
                     ELSE
-                        _SETALPHA 255, , LightOn(lightID)
+                        _SETALPHA 255, , GridOn
                     END IF
-                    _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), LightOn(lightID)
+                    _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOn
                 ELSE
                     LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGB32(111, 227, 39), BF
                 END IF
             END IF
-            IF Hovering(lights(i, j)) AND FoundHover = false AND TutorialMode = false THEN
-                FoundHover = true
-                LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 255, 255, 100), BF
+            IF FoundHover = false AND TutorialMode = false THEN
+                IF Hovering(lights(i, j)) THEN
+                    FoundHover = true
+                    LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGBA32(255, 255, 255, 100), BF
+                END IF
             END IF
             LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), , B
         NEXT
@@ -710,8 +644,7 @@ SUB UpdateScore
     IF elapsed < 0 THEN elapsed = elapsed + 86400 'midnight rollover
     seconds = INT(elapsed)
 
-    m$ = "Level:" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")    Moves:" + STR$(moves) + "    Time elapsed:" + STR$(seconds) + "s"
-    _PRINTSTRING (10, _HEIGHT - FontHeight * 1.5), m$
+    _PRINTSTRING (10, _HEIGHT - FontHeight * 1.5), "Level:" + STR$(Level) + " (" + LTRIM$(STR$(maxGridW)) + "x" + LTRIM$(STR$(maxGridH)) + ")    Moves:" + STR$(moves) + "    Time elapsed:" + STR$(seconds) + "s"
 
     IF Hovering(Button(3)) THEN
         LINE (Button(3).x, Button(3).y)-STEP(Button(3).w - 1, Button(3).h - 1), _RGB32(127, 127, 127), BF
@@ -764,34 +697,17 @@ SUB PollMouse
 END SUB
 
 SUB SetState (object AS obj)
-    DIM ioff AS INTEGER, joff AS INTEGER
-    ioff = -1
-    joff = 0
-    IF object.i + ioff > 0 AND object.i + ioff < maxGridW + 1 AND object.j + joff > 0 AND object.j + joff < maxGridH + 1 THEN
-        lights(object.i + ioff, object.j + joff).IsOn = NOT lights(object.i + ioff, object.j + joff).IsOn
-        lights(object.i + ioff, object.j + joff).lastSwitch = TIMER
-    END IF
-
-    ioff = 1
-    joff = 0
-    IF object.i + ioff > 0 AND object.i + ioff < maxGridW + 1 AND object.j + joff > 0 AND object.j + joff < maxGridH + 1 THEN
-        lights(object.i + ioff, object.j + joff).IsOn = NOT lights(object.i + ioff, object.j + joff).IsOn
-        lights(object.i + ioff, object.j + joff).lastSwitch = TIMER
-    END IF
-
-    ioff = 0
-    joff = -1
-    IF object.i + ioff > 0 AND object.i + ioff < maxGridW + 1 AND object.j + joff > 0 AND object.j + joff < maxGridH + 1 THEN
-        lights(object.i + ioff, object.j + joff).IsOn = NOT lights(object.i + ioff, object.j + joff).IsOn
-        lights(object.i + ioff, object.j + joff).lastSwitch = TIMER
-    END IF
-
-    ioff = 0
-    joff = 1
-    IF object.i + ioff > 0 AND object.i + ioff < maxGridW + 1 AND object.j + joff > 0 AND object.j + joff < maxGridH + 1 THEN
-        lights(object.i + ioff, object.j + joff).IsOn = NOT lights(object.i + ioff, object.j + joff).IsOn
-        lights(object.i + ioff, object.j + joff).lastSwitch = TIMER
-    END IF
+    'Pressing a bulb toggles its four neighbours (not itself)
+    DIM d AS INTEGER, ni AS INTEGER, nj AS INTEGER
+    FOR d = 0 TO 3
+        'true = -1 in QB64, so these give the offsets (-1,0) (1,0) (0,-1) (0,1)
+        ni = object.i + (d = 0) - (d = 1)
+        nj = object.j + (d = 2) - (d = 3)
+        IF ni >= 1 AND ni <= maxGridW AND nj >= 1 AND nj <= maxGridH THEN
+            lights(ni, nj).IsOn = NOT lights(ni, nj).IsOn
+            lights(ni, nj).lastSwitch = TIMER
+        END IF
+    NEXT
 END SUB
 
 FUNCTION Hovering%% (object AS obj)
@@ -818,8 +734,8 @@ SUB MoveMouse (sx AS INTEGER, sy AS INTEGER, dx AS INTEGER, dy AS INTEGER)
 END SUB
 
 SUB ShowTutorial
-    DIM i AS INTEGER, j AS INTEGER
     DIM mx AS INTEGER, my AS INTEGER
+    DIM i AS INTEGER, j AS INTEGER
     DIM StepNumber AS INTEGER, TotalSteps AS INTEGER
 
     Level = 3
@@ -836,8 +752,7 @@ SUB ShowTutorial
     _PUTIMAGE (mx, my), MouseCursor
 
     _DISPLAY
-    ClickPause
-    IF k = 27 THEN Level = 0: EXIT SUB
+    IF ClickPause THEN Level = 0: EXIT SUB
 
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
@@ -849,23 +764,16 @@ SUB ShowTutorial
     StepNumber = StepNumber + 1
     CenteredText "(" + LTRIM$(STR$(StepNumber)) + "/" + LTRIM$(STR$(TotalSteps)) + ") However, you can't simply switch a light bulb on or off directly."
 
-    mx = 400
-    my = 400
     _PUTIMAGE (mx, my), MouseCursor
-
     _DISPLAY
-
-    ClickPause
-    IF k = 27 THEN Level = 0: EXIT SUB
+    IF ClickPause THEN Level = 0: EXIT SUB
 
     UpdateArena
     StepNumber = StepNumber + 1
     CenteredText "(" + LTRIM$(STR$(StepNumber)) + "/" + LTRIM$(STR$(TotalSteps)) + ") You click a light bulb to turn the surrounding ones on/off."
     _PUTIMAGE (mx, my), MouseCursor
     _DISPLAY
-
-    ClickPause
-    IF k = 27 THEN Level = 0: EXIT SUB
+    IF ClickPause THEN Level = 0: EXIT SUB
 
     MoveMouse mx, my, lights(2, 2).x + lights(2, 2).w / 2, lights(2, 2).y + lights(2, 2).h / 2
     SetState lights(2, 2)
@@ -881,9 +789,7 @@ SUB ShowTutorial
     StepNumber = StepNumber + 1
     CenteredText "(" + LTRIM$(STR$(StepNumber)) + "/" + LTRIM$(STR$(TotalSteps)) + ") Continue until all light bulbs are on."
     _DISPLAY
-
-    ClickPause
-    IF k = 27 THEN Level = 0: EXIT SUB
+    IF ClickPause THEN Level = 0: EXIT SUB
 
     MoveMouse mx, my, lights(3, 2).x + lights(3, 2).w / 2, lights(3, 2).y + lights(3, 2).h / 2
     SetState lights(3, 2)
@@ -899,11 +805,9 @@ SUB ShowTutorial
     _PUTIMAGE (mx, my), MouseCursor
     CenteredText "(" + LTRIM$(STR$(StepNumber)) + "/" + LTRIM$(STR$(TotalSteps)) + ") Simple right? Click to start."
     _DISPLAY
-
-    ClickPause
+    IF ClickPause THEN Level = 0: EXIT SUB
 
     Level = 0
-    EXIT SUB
 END SUB
 
 '--- solver begin (tools/check_solver.sh extracts this block)
