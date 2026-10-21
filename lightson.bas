@@ -9,6 +9,7 @@
 OPTION _EXPLICIT
 
 $EXEICON:'./assets/lightson.ico'
+$RESIZE:SMOOTH
 _ICON
 
 CONST true = -1, false = NOT true
@@ -87,7 +88,7 @@ DO
 
         _DISPLAY
 
-        k = _KEYHIT
+        k = ReadKey
 
         IF k = 27 THEN SYSTEM
 
@@ -100,7 +101,7 @@ DO
     DO
         UpdateArena
         _DISPLAY
-    LOOP UNTIL TIMER - LastBulbs > .3
+    LOOP UNTIL SecondsSince(LastBulbs) > .3
 
     EndScreen
 LOOP
@@ -157,6 +158,9 @@ SUB Intro
 
         IF _FILEEXISTS("lightson.dat") = false AND isLoaded(MouseCursor) THEN
             'offer tutorial on the first run
+            DIM introScreen AS LONG
+            introScreen = _COPYIMAGE(0) 'redrawn every frame so button shadows don't leave marks
+
             _DEST OverlayScreen
             CLS , 0
             CenteredShadowText _HEIGHT / 2 - FontHeight * 2, "Show instructions?"
@@ -164,7 +168,7 @@ SUB Intro
 
             DO
                 PollMouse
-                _PUTIMAGE (_WIDTH / 2 - _WIDTH(IntroOn) / 2, 0), IntroOn
+                _PUTIMAGE (0, 0), introScreen
                 _PUTIMAGE , OverlayScreen
 
                 FOR ii = 4 TO 5
@@ -186,6 +190,8 @@ SUB Intro
                 _LIMIT 30
             LOOP
 
+            _FREEIMAGE introScreen
+
             'remember the choice either way, so the prompt isn't shown again
             OPEN "lightson.dat" FOR OUTPUT AS #1
             CLOSE #1
@@ -197,7 +203,7 @@ FUNCTION ClickPause%%
     'Wait for a click, Enter or ESC. Returns true if ESC was pressed.
     DIM k AS LONG
     DO
-        k = _KEYHIT
+        k = ReadKey
 
         PollMouse
         IF MouseClicked THEN EXIT DO
@@ -425,7 +431,7 @@ SUB ResetLevel
     FOR i = 1 TO maxGridW
         FOR j = 1 TO maxGridH
             lights(i, j).IsOn = initialState(i, j)
-            lights(i, j).lastSwitch = TIMER
+            IF lights(i, j).IsOn THEN lights(i, j).lastSwitch = TIMER ELSE lights(i, j).lastSwitch = -1000 'no fade-out
         NEXT
     NEXT
 
@@ -561,7 +567,7 @@ SUB EndScreen
 
         _DISPLAY
 
-        k = _KEYHIT
+        k = ReadKey
 
         IF k = 13 AND EndAnimationStep > 60 THEN EXIT DO
         IF k = 27 THEN SYSTEM
@@ -599,7 +605,7 @@ SUB DrawRatingLamp (index AS INTEGER, threshold AS SINGLE, firstStep AS INTEGER,
     END IF
 
     IF isLoaded(LampOn) THEN
-        _SETALPHA constrain(map(TIMER - lampTimer, 0, .3, 0, 255), 0, 255), , LampOn
+        _SETALPHA constrain(map(SecondsSince(lampTimer), 0, .3, 0, 255), 0, 255), , LampOn
         _PUTIMAGE (x, lampY), LampOn
     ELSE
         LINE (x, lampY)-STEP(lampSize, lampSize), _RGB32(111, 227, 39), BF
@@ -610,7 +616,7 @@ END SUB
 SUB UpdateArena
     DIM i AS INTEGER, j AS INTEGER
     DIM imgWidth AS INTEGER, imgHeight AS INTEGER
-    DIM FoundHover AS _BYTE
+    DIM FoundHover AS _BYTE, since AS SINGLE
 
     imgHeight = lights(1, 1).h
     imgWidth = imgHeight
@@ -622,17 +628,17 @@ SUB UpdateArena
             IF isLoaded(GridOff) THEN
                 _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOff
             END IF
+            since = SecondsSince(lights(i, j).lastSwitch)
             IF lights(i, j).IsOn THEN
                 IF isLoaded(GridOn) THEN
-                    IF TIMER - lights(i, j).lastSwitch < .3 THEN
-                        _SETALPHA constrain(map(TIMER - lights(i, j).lastSwitch, 0, .3, 0, 255), 0, 255), , GridOn
-                    ELSE
-                        _SETALPHA 255, , GridOn
-                    END IF
+                    _SETALPHA constrain(map(since, 0, .3, 0, 255), 0, 255), , GridOn 'fade in
                     _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOn
                 ELSE
                     LINE (lights(i, j).x, lights(i, j).y)-STEP(lights(i, j).w, lights(i, j).h), _RGB32(111, 227, 39), BF
                 END IF
+            ELSEIF since < .3 AND isLoaded(GridOn) THEN
+                _SETALPHA constrain(map(since, 0, .3, 255, 0), 0, 255), , GridOn 'fade out
+                _PUTIMAGE (lights(i, j).x + lights(i, j).w / 2 - imgWidth / 2, lights(i, j).y), GridOn
             END IF
             IF FoundHover = false AND TutorialMode = false THEN
                 IF Hovering(lights(i, j)) THEN
@@ -697,6 +703,25 @@ SUB HandleBoardClick
         NEXT
     NEXT
 END SUB
+
+FUNCTION SecondsSince! (t AS SINGLE)
+    'TIMER difference that survives midnight, when TIMER wraps back to 0
+    DIM d AS SINGLE
+    d = TIMER - t
+    IF d < -43200 THEN d = d + 86400
+    SecondsSince! = d
+END FUNCTION
+
+FUNCTION ReadKey&
+    'Like _KEYHIT, but handles the fullscreen toggle (F11 or Alt+Enter) wherever keys are read
+    DIM k AS LONG
+    k = _KEYHIT
+    IF k = 34048 OR (k = 13 AND (_KEYDOWN(100307) OR _KEYDOWN(100308))) THEN
+        IF _FULLSCREEN THEN _FULLSCREEN _OFF ELSE _FULLSCREEN _SQUAREPIXELS , _SMOOTH
+        k = 0
+    END IF
+    ReadKey& = k
+END FUNCTION
 
 SUB PollMouse
     'Read the mouse once per frame. MouseClicked is true only on the frame the button is released.
@@ -794,7 +819,7 @@ SUB ShowTutorial
         UpdateArena
         _PUTIMAGE (mx, my), MouseCursor
         _DISPLAY
-    LOOP UNTIL TIMER - lights(2, 1).lastSwitch > .3
+    LOOP UNTIL SecondsSince(lights(2, 1).lastSwitch) > .3
 
     UpdateArena
     _PUTIMAGE (mx, my), MouseCursor
@@ -810,7 +835,7 @@ SUB ShowTutorial
         UpdateArena
         _PUTIMAGE (mx, my), MouseCursor
         _DISPLAY
-    LOOP UNTIL TIMER - lights(3, 1).lastSwitch > .3
+    LOOP UNTIL SecondsSince(lights(3, 1).lastSwitch) > .3
 
     UpdateArena
     StepNumber = StepNumber + 1
