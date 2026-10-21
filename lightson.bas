@@ -145,8 +145,6 @@ SUB Intro
                     ELSEIF Hovering(Button(4)) THEN
                         TutorialMode = true
                         ShowTutorial
-                        OPEN "lightson.dat" FOR OUTPUT AS #1
-                        CLOSE #1
                         TutorialMode = false
                         EXIT DO
                     END IF
@@ -155,6 +153,10 @@ SUB Intro
                 _DISPLAY
                 _LIMIT 30
             LOOP
+
+            'remember the choice either way, so the prompt isn't shown again
+            OPEN "lightson.dat" FOR OUTPUT AS #1
+            CLOSE #1
         END IF
     END IF
 END SUB
