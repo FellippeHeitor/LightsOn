@@ -48,6 +48,9 @@ DIM SHARED PopCount16(0 TO 65535) AS _UNSIGNED _BYTE 'bit counts, filled on firs
 DIM SHARED TryAgain AS _BYTE, TutorialMode AS _BYTE
 DIM SHARED MouseX AS INTEGER, MouseY AS INTEGER
 DIM SHARED MouseDown AS _BYTE, MouseClicked AS _BYTE 'clicked = released this frame
+DIM SHARED RightClicked AS _BYTE
+REDIM SHARED UndoI(1 TO 256) AS INTEGER, UndoJ(1 TO 256) AS INTEGER 'pressed cells, most recent last
+DIM SHARED UndoCount AS INTEGER
 DIM SHARED CursorI AS INTEGER, CursorJ AS INTEGER, KeyboardActive AS _BYTE 'keyboard cursor cell
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
 
@@ -86,6 +89,7 @@ DO
         PollMouse
         UpdateScore
         HandleBoardClick
+        IF RightClicked THEN UndoPress
         UpdateArena
 
         _DISPLAY
@@ -104,6 +108,8 @@ DO
             CASE 20480: MoveCursor 0, 1 'down
             CASE 19200: MoveCursor -1, 0 'left
             CASE 19712: MoveCursor 1, 0 'right
+            CASE 90, 122 'Z
+                UndoPress
             CASE 32, 13 'Space / Enter
                 IF KeyboardActive THEN PressBulb CursorI, CursorJ ELSE MoveCursor 0, 0
         END SELECT
@@ -503,6 +509,7 @@ SUB ResetLevel
 
     start! = TIMER
     moves = 0
+    UndoCount = 0
 END SUB
 
 SUB RecordLevelScore
@@ -797,6 +804,24 @@ SUB PressBulb (i AS INTEGER, j AS INTEGER)
     p5play Switch
     moves = moves + 1
     SetState lights(i, j)
+
+    UndoCount = UndoCount + 1
+    IF UndoCount > UBOUND(UndoI) THEN
+        REDIM _PRESERVE UndoI(1 TO UndoCount * 2) AS INTEGER
+        REDIM _PRESERVE UndoJ(1 TO UndoCount * 2) AS INTEGER
+    END IF
+    UndoI(UndoCount) = i
+    UndoJ(UndoCount) = j
+END SUB
+
+SUB UndoPress
+    'Undo = press the last pressed bulb again (pressing twice cancels out).
+    'Rule: an undo still counts as a move, so it can't be used to dodge the move count.
+    IF UndoCount = 0 THEN EXIT SUB
+    p5play Switch
+    moves = moves + 1
+    SetState lights(UndoI(UndoCount), UndoJ(UndoCount))
+    UndoCount = UndoCount - 1
 END SUB
 
 SUB MoveCursor (di AS INTEGER, dj AS INTEGER)
@@ -812,13 +837,15 @@ END SUB
 
 SUB PollMouse
     'Read the mouse once per frame. MouseClicked is true only on the frame the button is released.
-    STATIC wasDown AS _BYTE
+    STATIC wasDown AS _BYTE, wasRightDown AS _BYTE
     WHILE _MOUSEINPUT: WEND
     IF _MOUSEX <> MouseX OR _MOUSEY <> MouseY THEN KeyboardActive = false 'mouse moved: hide keyboard cursor
     MouseX = _MOUSEX: MouseY = _MOUSEY
     MouseDown = _MOUSEBUTTON(1)
     MouseClicked = wasDown AND NOT MouseDown
     wasDown = MouseDown
+    RightClicked = wasRightDown AND NOT _MOUSEBUTTON(2)
+    wasRightDown = _MOUSEBUTTON(2)
 END SUB
 
 SUB SetState (object AS obj)
