@@ -254,19 +254,20 @@ SUB GameSetup
     IF isLoaded(Bg) THEN _SETALPHA 30, , Bg
     IF Arial > 0 THEN FontHeight = _FONTHEIGHT(Arial) ELSE FontHeight = 16
 
-    IF Arial > 0 THEN
-        _FONT Arial
-        _DEST OverlayScreen
-        _FONT Arial
-        _DEST 0
-    END IF
-
     'Screen setup:
     SCREEN _NEWIMAGE(600, 600 + FontHeight * 2, 32)
     DO UNTIL _SCREENEXISTS: _LIMIT 30: LOOP
     _TITLE "Lights On" + CHR$(0)
 
     OverlayScreen = _NEWIMAGE(_WIDTH / 2, _HEIGHT / 2, 32)
+
+    'Fonts can only be applied once the screen and overlay exist
+    IF Arial > 0 THEN
+        _FONT Arial
+        _DEST OverlayScreen
+        _FONT Arial
+        _DEST 0
+    END IF
 
     'Set buttons:
     REDIM Button(1 TO 5) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
