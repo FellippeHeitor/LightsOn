@@ -13,6 +13,7 @@ on:
 env:
   QB64PE_TAG: v4.7.0-GLFW
   QB64PE_VERSION: 4.7.0-GLFW
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
   build:
@@ -77,6 +78,9 @@ jobs:
         if: matrix.name == 'macos'
         run: |
           tools/make_macos_app.sh "$RUNNER_TEMP/qb64pe/qb64pe"
+          minos=$(vtool -show-build lightson.app/Contents/MacOS/lightson | awk '/minos/ {print $2}')
+          echo "Minimum macOS: $minos"
+          test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
           mkdir -p dist
           ditto -c -k --keepParent lightson.app dist/LightsOn-macos.zip
 

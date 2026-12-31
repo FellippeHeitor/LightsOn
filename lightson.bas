@@ -52,7 +52,7 @@ DIM SHARED RightClicked AS _BYTE
 REDIM SHARED UndoI(1 TO 256) AS INTEGER, UndoJ(1 TO 256) AS INTEGER 'pressed cells, most recent last
 DIM SHARED UndoCount AS INTEGER
 DIM SHARED HintUsed AS _BYTE 'a hint this attempt forfeits the bonus
-CONST SaveFile = "lightson.dat"
+DIM SHARED SaveFile AS STRING
 DIM SHARED TutorialSeen AS _BYTE, HighestLevel AS INTEGER, SaveFailed AS _BYTE
 DIM SHARED CursorI AS INTEGER, CursorJ AS INTEGER, KeyboardActive AS _BYTE 'keyboard cursor cell
 REDIM SHARED Button(1 TO 1) AS obj, Caption(1 TO UBOUND(Button)) AS STRING
@@ -77,6 +77,20 @@ RESTORE BulbSizeData
 FOR n = 1 TO BulbSizeCount
     READ BulbSize(n)
 NEXT
+
+SaveFile = "lightson.dat"
+$IF MAC THEN
+    'in the .app bundle, assets are in Contents/Resources and the bundle may be read-only,
+    'so progress goes to the user's Library
+    IF _DIREXISTS("../Resources/assets") THEN
+        CHDIR "../Resources"
+        IF _DIREXISTS(ENVIRON$("HOME") + "/Library/Application Support") THEN
+            SaveFile = ENVIRON$("HOME") + "/Library/Application Support/LightsOn"
+            IF _DIREXISTS(SaveFile) = false THEN MKDIR SaveFile
+            SaveFile = SaveFile + "/lightson.dat"
+        END IF
+    END IF
+$END IF
 
 GameSetup
 LoadProgress

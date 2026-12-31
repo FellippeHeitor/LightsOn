@@ -49,7 +49,7 @@ Build the executable into the repository root: it loads files from the `assets/`
 - **macOS:** run `./lightson_start.command` (or double-click it in Finder), or build an app bundle with `tools/make_macos_app.sh [qb64pe path]`.
 - **Linux:** run `./lightson_start.sh`.
 
-Progress is saved to `lightson.dat` next to the executable (inside the bundle for the macOS app).
+Progress is saved to `lightson.dat` next to the executable. The macOS app saves it in `~/Library/Application Support/LightsOn` instead.
 
 GitHub Actions (`.github/workflows/build.yml`) builds Windows, macOS and Linux packages on every push, and attaches them to a release when a `v*` tag is pushed.
 

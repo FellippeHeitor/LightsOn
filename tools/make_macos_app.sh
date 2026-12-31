@@ -2,10 +2,14 @@
 # Builds lightson.app (macOS) from lightson.bas.
 # Usage: tools/make_macos_app.sh [path/to/qb64pe]
 #
-# QB64 programs on macOS switch to the executable's own folder at startup,
-# so assets/ goes next to the binary in Contents/MacOS. Progress (lightson.dat)
-# is saved there too, which works as long as the app sits in a writable folder.
+# assets/ goes in Contents/Resources (the game looks for it there), because
+# codesign rejects data files next to the binary in Contents/MacOS.
+# Progress is saved in ~/Library/Application Support/LightsOn.
+#
+# To support macOS 11, QB64-PE itself must also be set up with
+# MACOSX_DEPLOYMENT_TARGET=11.0, since it prebuilds some of its libraries.
 set -e
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 cd "$(dirname "$0")/.."
 QB64="${1:-qb64pe}"
 APP="lightson.app"
@@ -27,7 +31,7 @@ iconutil -c icns "$WORK/lightson.iconset" -o "$WORK/lightson.icns"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$WORK/lightson" "$APP/Contents/MacOS/lightson"
-cp -R assets "$APP/Contents/MacOS/assets"
+cp -R assets "$APP/Contents/Resources/assets"
 cp "$WORK/lightson.icns" "$APP/Contents/Resources/lightson.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,9 +46,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.1</string>
     <key>CFBundleVersion</key><string>1.1</string>
-    <key>LSMinimumSystemVersion</key><string>10.13</string>
+    <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
+
+# Ad-hoc signature: Apple Silicon needs one, and it must cover the whole bundle.
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 echo "Built $APP"

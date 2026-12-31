@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1 (unreleased)
+## 1.1 (2026-12-31)
 
 ### Fixes
 - The first rating bulb always lit up, whatever the number of moves.
@@ -28,6 +28,7 @@
 - Progress is saved, and the game offers to continue from the highest level reached.
 - Bulbs fade out as well as in.
 - Fullscreen toggle (F11 or Alt+Enter); the window can be resized.
+- In the macOS app, progress is saved in `~/Library/Application Support/LightsOn`.
 - macOS `.app` bundle script, Linux launcher, and a GitHub Actions workflow that builds all three platforms.
 
 ## 1.0 (2017)
