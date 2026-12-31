@@ -39,6 +39,8 @@ jobs:
           gh release download "$QB64PE_TAG" --repo QB64-Phoenix-Edition/QB64pe -p "qb64pe_lnx-x64-$QB64PE_VERSION.tar.gz" -D "$RUNNER_TEMP"
           tar xzf "$RUNNER_TEMP/qb64pe_lnx-x64-$QB64PE_VERSION.tar.gz" -C "$RUNNER_TEMP"
           mkdir -p ~/.local/share/applications
+          # the runner image's package list can be stale, which makes the setup script's installs 404
+          sudo apt-get update
           "$RUNNER_TEMP/qb64pe/setup_lnx.sh" dont_run
           test -x "$RUNNER_TEMP/qb64pe/qb64pe"
 
